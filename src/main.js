@@ -39,6 +39,7 @@ import {
   initResizeHandler,
 } from './core/scene.js';
 import { batchStaticGroup } from './core/optimizeScene.js';
+import { buildStaticColliders, getObstacleCount } from './core/collision.js';
 import { exteriorShellMeshes } from './core/materials.js';
 import { state, planState, fpState } from './core/state.js';
 import {
@@ -53,6 +54,7 @@ import {
 import { flowAnimItems } from './world/flowLines.js';
 import {
   undergroundRoot,
+  buildingRoot,
   floorGroups,
   floorBaseY,
   floorExplodeOffset,
@@ -81,6 +83,9 @@ import { initHud } from './ui/hud.js';
 // Build fine interior furniture & landscape uplighting
 buildInteriorDetails();
 
+// Build spatial 2D OBB/Circle/Stair/Ramp colliders BEFORE static VBO merging collapses individual meshes
+buildStaticColliders([groundGroup, rampGroup, undergroundRoot, buildingRoot]);
+
 // GPU Static Geometry Batching: collapse ~1,500+ static meshes/lines per group into minimal VBO draw calls
 const batchExclude = new Set(exteriorShellMeshes);
 const batchSummary = { originalMeshes: 0, batchedMeshes: 0 };
@@ -93,11 +98,14 @@ requestShadowUpdate();
 
 // Initialize 3D labels, HUD controls, 2D CAD floorplan view, orbit & first-person controls
 initLabels();
-const hud = initHud();
+const hud = initHud({ onFpTeleport: teleportFpToFloor });
 initOrbitControls({ onAutoRotateChange: hud.updateAutoRotateBtn });
 initPlanView({ selectFloor: hud.selectFloor });
 initFirstPersonControls({
   selectFloor: hud.selectFloor,
+  syncFloorUi: hud.syncFloorUi,
+  setExplode: hud.setExplode,
+  setShellCutaway: hud.setShellCutaway,
   setGroundTransparency: hud.setGroundTransparency,
   setPlanMode,
   updateAutoRotateBtn: hud.updateAutoRotateBtn,
@@ -200,7 +208,9 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-container.addEventListener('dblclick', () => hud.selectFloor(state.activeFloor));
+container.addEventListener('dblclick', () => {
+  if (!fpState.active) hud.selectFloor(state.activeFloor);
+});
 
 // Smart ground material updater: keeps opaque ground transparent=false for GPU Early-Z rejection
 let lastAppliedGroundTrans = -1;
@@ -230,6 +240,7 @@ syncGroundTransparency();
 window.__ESTATE_PERF__ = {
   gpu: gpuInfo,
   batchSummary,
+  colliders: getObstacleCount(),
   fps: 0,
   calls: 0,
   triangles: 0,
@@ -243,7 +254,11 @@ let fpsAccum = 0;
 let wasPlanActive = false;
 
 function animate() {
-  requestAnimationFrame(animate);
+  if (gpuInfo.isSoftware) {
+    setTimeout(() => requestAnimationFrame(animate), 14);
+  } else {
+    requestAnimationFrame(animate);
+  }
   const dt = Math.min(clock.getDelta(), 0.05);
   const t = clock.getElapsedTime();
 
@@ -292,14 +307,20 @@ function animate() {
     syncGroundTransparency();
   }
 
-  // Occlusion culling: hide B1/B2 underground levels completely when viewing above-ground with opaque ground
+  // Occlusion culling: show B1/B2 only when viewing B1/B2, X-ray, exploded, or in FP near stairwell/ramp/underground
+  const fpNearUndergroundView =
+    fpState.active &&
+    (fpState.feetY < -0.25 ||
+      (fpState.feetY < 2.2 && Math.hypot(fpState.pos.x, fpState.pos.z + 1.5) < 8.5) ||
+      (fpState.pos.x < -15.5 && fpState.pos.z > 6.0 && fpState.pos.z < 41.0));
   const needUnderground =
     state.activeFloor === 'B1' ||
     state.activeFloor === 'B2' ||
     state.groundTransparency > 0.02 ||
-    state.explodeFactor > 0.02;
+    state.explodeFactor > 0.02 ||
+    fpNearUndergroundView;
   undergroundRoot.visible = needUnderground;
-  subGrid.visible = needUnderground;
+  subGrid.visible = needUnderground && !fpState.active;
 
   if (state.showFlows) {
     for (let i = 0; i < flowAnimItems.length; i++) {

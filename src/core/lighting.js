@@ -1,13 +1,16 @@
 import * as THREE from 'three';
 import { scene } from './scene.js';
+import { applyEnvironmentMap } from './environment.js';
 
 // =========================================================================
-// 4. LIGHTING RIG
+// 4. LIGHTING RIG + PROCEDURAL SKY IBL
 // =========================================================================
-export const hemiLight = new THREE.HemisphereLight(0xeef5ff, 0x4d5948, 0.8);
+applyEnvironmentMap('day');
+
+export const hemiLight = new THREE.HemisphereLight(0xeef5ff, 0x525c4b, 0.72);
 scene.add(hemiLight);
 
-export const sunLight = new THREE.DirectionalLight(0xfff6e8, 1.35);
+export const sunLight = new THREE.DirectionalLight(0xfff6e8, 1.38);
 sunLight.position.set(68, 96, 58);
 sunLight.castShadow = true;
 sunLight.shadow.mapSize.width = 2048; sunLight.shadow.mapSize.height = 2048;
@@ -16,9 +19,10 @@ const sd = 82;
 sunLight.shadow.camera.left = -sd; sunLight.shadow.camera.right = sd;
 sunLight.shadow.camera.top = sd; sunLight.shadow.camera.bottom = -sd;
 sunLight.shadow.bias = -0.0005;
+sunLight.shadow.normalBias = 0.02;
 scene.add(sunLight);
 
-export const fillLight = new THREE.DirectionalLight(0x9ec5e8, 0.42);
+export const fillLight = new THREE.DirectionalLight(0x9ec5e8, 0.34);
 fillLight.position.set(-60, 48, -45);
 scene.add(fillLight);
 

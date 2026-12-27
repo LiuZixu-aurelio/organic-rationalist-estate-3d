@@ -12,14 +12,17 @@ import {
   matCurvedWoodWall,
   matConcrete,
   matWarmGlow,
-  matWater,
   matSofa,
   registerShell,
 } from '../core/materials.js';
 import {
+  registerArcCollider,
+  registerPolygonSurface,
+} from '../core/collision.js';
+import {
   createFloorGroup,
+  createFloorSlab,
   addRoomFloor,
-  addPartition,
   addCurvedWall,
   addWallWithDoors,
   addRationalGridColumns,
@@ -31,28 +34,51 @@ import {
 } from './buildingHelpers.js';
 import { gB2 } from './basement.js';
 import { matBamboo, createOrganicFlatShape } from './courtyard.js';
+import { STAIR_HOLE_RADIUS, buildEstateStairs } from './stairs.js';
 
 // -------------------------------------------------------------------------
-// ABOVE-GROUND FLOORS 1F–5F (ARCHITECTURALLY VERIFIED WALLS + PROPER DOOR SWINGS!)
+// ABOVE-GROUND FLOORS 1F–5F (ARCHITECTURALLY VERIFIED WALLS + MULLIONED CURTAIN WALLS + WALKABLE HELICAL STAIRS!)
 // -------------------------------------------------------------------------
 export const g1F = createFloorGroup('1F');
-const slab1F = new THREE.Mesh(new THREE.BoxGeometry(40, 0.42, 25), matTravertine); slab1F.position.y = 0.21; slab1F.castShadow = true; slab1F.receiveShadow = true; g1F.add(slab1F);
-registerShell(addOrganicSlabRibbon(g1F, 4.15, 0.34, matTravertine));
-addRationalGridColumns(g1F, 4.1, 0.4); addSpiralAtrium(g1F, 4.1, true); addExteriorGlassShell(g1F, 3.85, 2.32);
+createFloorSlab(g1F, 40, 0.42, 25, matTravertine, { holeRadius: STAIR_HOLE_RADIUS });
+registerShell(addOrganicSlabRibbon(g1F, 4.15, 0.34, matTravertine, { holeRadius: STAIR_HOLE_RADIUS }));
+addRationalGridColumns(g1F, 4.1, 0.4);
+addSpiralAtrium(g1F, 4.1, true);
+addExteriorGlassShell(g1F, 3.85, 2.32, {
+  openings: {
+    // South main entrance bronze portal at x ∈ [-2, 2]
+    south: [{ start: -2.0, end: 2.0, doorH: 3.7, buildPortal: false }],
+    // North garden patio double glass doors aligned with North terrace steps & Winding Path A
+    north: [{ start: -4.8, end: -2.4, doorH: 2.55, buildPortal: true, addPatioDoors: true }],
+  },
+});
 
 addWallWithDoors(g1F, -2.0, 11.75, 2.0, 11.75, 3.7, [
   { pos: 2.0, width: 2.2, swingDir: [0, -1], type: 'double' }
-], matDarkBronze, 0.16);
+], matDarkBronze, 0.18);
 
 addCurvedWall(g1F, 4.2, 5.2, 3.0, Math.PI * 0.65, Math.PI * 1.35, 3.7, matCurvedWoodWall);
 addCurvedWall(g1F, 9.6, -2.4, 2.8, -Math.PI * 0.35, Math.PI * 0.35, 3.7, matInteriorWall);
 
-const pitRim = new THREE.Mesh(new THREE.TorusGeometry(4.0, 0.26, 10, 32), matWood);
-pitRim.rotation.x = Math.PI / 2; pitRim.position.set(10.0, 0.54, 5.4); g1F.add(pitRim);
+const pitRim = new THREE.Mesh(new THREE.TorusGeometry(4.0, 0.22, 10, 32), matWood);
+pitRim.rotation.x = Math.PI / 2; pitRim.position.set(10.0, 0.50, 5.4); pitRim.userData.noCollide = true; g1F.add(pitRim);
 const pitRug = new THREE.Mesh(new THREE.CylinderGeometry(3.85, 3.85, 0.08, 32), new THREE.MeshStandardMaterial({ color: 0xcabfaf, roughness: 0.95 }));
-pitRug.position.set(10.0, 0.44, 5.4); g1F.add(pitRug);
+pitRug.position.set(10.0, 0.44, 5.4); pitRug.userData.noCollide = true; g1F.add(pitRug);
 const sofaArc = new THREE.Mesh(new THREE.TorusGeometry(2.8, 0.52, 10, 26, Math.PI * 1.35), matSofa);
-sofaArc.rotation.x = Math.PI / 2; sofaArc.rotation.z = -0.35; sofaArc.position.set(10.0, 0.84, 5.4); g1F.add(sofaArc);
+sofaArc.rotation.x = Math.PI / 2; sofaArc.rotation.z = -0.35; sofaArc.position.set(10.0, 0.84, 5.4); sofaArc.userData.noCollide = true; g1F.add(sofaArc);
+registerArcCollider({
+  parent: g1F,
+  lx: 10.0,
+  lz: 5.4,
+  radius: 2.8,
+  halfThick: 0.48,
+  startAng: -0.35,
+  endAng: -0.35 + Math.PI * 1.35,
+  lyMin: 0.42,
+  lyMax: 1.35,
+  convention: 'polar',
+  tag: 'sofaArc1F',
+});
 const pitTbl = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.05, 0.36, 20), matDarkBronze); pitTbl.position.set(10.0, 0.62, 5.4); g1F.add(pitTbl);
 
 addRoomFloor(g1F, 16.9, 8.3, 4.6, 7.0, matBedroomWood);
@@ -121,24 +147,24 @@ const kIsland = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.92, 1.2), matTravert
 
 // 2F — TOPOLOGY B: ELLIPTICAL GALLERY + CIRCULAR PIANO ROTUNDA + 5 ENCLOSED SUITES
 export const g2F = createFloorGroup('2F');
-const slab2F = new THREE.Mesh(new THREE.BoxGeometry(40, 0.38, 25), matTravertine); slab2F.position.y = 0.19; slab2F.castShadow = true; slab2F.receiveShadow = true; g2F.add(slab2F);
-registerShell(addOrganicSlabRibbon(g2F, 3.55, 0.34, matTravertine));
+createFloorSlab(g2F, 40, 0.38, 25, matTravertine, { holeRadius: STAIR_HOLE_RADIUS });
+registerShell(addOrganicSlabRibbon(g2F, 3.55, 0.34, matTravertine, { holeRadius: STAIR_HOLE_RADIUS }));
 addRationalGridColumns(g2F, 3.45, 0.4); addSpiralAtrium(g2F, 3.45, true); addExteriorGlassShell(g2F);
 for (let i = 0; i < 16; i++) {
   const slat = registerShell(new THREE.Mesh(new THREE.BoxGeometry(0.18, 3.3, 0.32), matWood));
-  slat.position.set(-19.2 + i * 0.72, 2.05, 12.2 + Math.sin(i * 0.25) * 0.45); g2F.add(slat);
+  slat.position.set(-19.2 + i * 0.72, 2.05, 12.2 + Math.sin(i * 0.25) * 0.45); slat.userData.noCollide = true; g2F.add(slat);
 }
 
 addCurvedWall(g2F, 0.0, 0.0, 4.5, Math.PI * 0.18, Math.PI * 0.82, 1.1, matCurvedWoodWall);
 addCurvedWall(g2F, 0.0, 0.0, 4.5, Math.PI * 1.18, Math.PI * 1.82, 1.1, matCurvedWoodWall);
 
 const pianoFloor = new THREE.Mesh(new THREE.CylinderGeometry(2.95, 2.95, 0.08, 28), matStudioTile);
-pianoFloor.position.set(4.2, 0.44, -8.2); g2F.add(pianoFloor);
+pianoFloor.position.set(4.2, 0.44, -8.2); pianoFloor.userData.walkable = true; pianoFloor.userData.walkableShape = 'circle'; g2F.add(pianoFloor);
 addCurvedWall(g2F, 4.2, -8.2, 2.95, Math.PI * 0.16, Math.PI * 1.84, 3.2, matGlass);
 const grandPiano = new THREE.Mesh(new THREE.BoxGeometry(1.85, 1.0, 1.4), matDarkBronze); grandPiano.position.set(4.2, 0.95, -8.2); g2F.add(grandPiano);
 
-const kidsArc = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 0.12, 24), new THREE.MeshStandardMaterial({ color: 0xe6c79c, roughness: 0.92 }));
-kidsArc.position.set(3.4, 0.46, 8.2); g2F.add(kidsArc);
+const kidsArc = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 0.10, 24), new THREE.MeshStandardMaterial({ color: 0xe6c79c, roughness: 0.92 }));
+kidsArc.position.set(3.4, 0.44, 8.2); kidsArc.userData.noCollide = true; g2F.add(kidsArc);
 addCurvedWall(g2F, 3.4, 8.2, 3.35, -Math.PI * 0.38, Math.PI * 0.38, 2.2, matCurvedWoodWall);
 
 addRoomFloor(g2F, 14.8, 7.5, 8.8, 8.6, matBedroomWood);
@@ -202,19 +228,20 @@ addBathroomFixtures(g2F, -5.3, 10.4, false, Math.PI);
 
 // 3F — TOPOLOGY C: 45° DIAGONAL ART GALLERY + ACOUSTIC POD
 export const g3F = createFloorGroup('3F');
-const slab3F = new THREE.Mesh(new THREE.BoxGeometry(40, 0.38, 25), matTravertine); slab3F.position.y = 0.19; slab3F.castShadow = true; slab3F.receiveShadow = true; g3F.add(slab3F);
-registerShell(addOrganicSlabRibbon(g3F, 3.55, 0.34, matTravertine));
+createFloorSlab(g3F, 40, 0.38, 25, matTravertine, { holeRadius: STAIR_HOLE_RADIUS });
+registerShell(addOrganicSlabRibbon(g3F, 3.55, 0.34, matTravertine, { holeRadius: STAIR_HOLE_RADIUS }));
 addRationalGridColumns(g3F, 3.45, 0.4); addSpiralAtrium(g3F, 3.45, true); addExteriorGlassShell(g3F);
 
 addWallWithDoors(g3F, 4.6, 5.2, 11.0, -1.2, 3.2, [], matInteriorWall, 0.24);
 addWallWithDoors(g3F, 8.8, 5.6, 15.2, -0.8, 3.2, [], matCurvedWoodWall, 0.24);
 [[7.4, 4.4], [10.4, 1.4], [13.2, -1.4]].forEach(([px, pz]) => {
   const ped = new THREE.Mesh(new THREE.BoxGeometry(0.72, 1.12, 0.72), matTravertine); ped.position.set(px, 1.0, pz); g3F.add(ped);
-  const art = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 0), matWarmGlow); art.position.set(px, 1.88, pz); g3F.add(art);
+  const art = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 0), matWarmGlow); art.position.set(px, 1.88, pz); art.userData.noCollide = true; g3F.add(art);
+  const caseGlass = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.76, 0.68), matGlass); caseGlass.position.set(px, 1.94, pz); caseGlass.userData.noCollide = true; g3F.add(caseGlass);
 });
 
-const recPodFloor = new THREE.Mesh(new THREE.CylinderGeometry(2.75, 2.75, 0.1, 24), new THREE.MeshStandardMaterial({ color: 0x2a2736, roughness: 0.9 }));
-recPodFloor.position.set(-15.6, 0.45, -8.2); g3F.add(recPodFloor);
+const recPodFloor = new THREE.Mesh(new THREE.CylinderGeometry(2.75, 2.75, 0.08, 24), new THREE.MeshStandardMaterial({ color: 0x2a2736, roughness: 0.9 }));
+recPodFloor.position.set(-15.6, 0.43, -8.2); recPodFloor.userData.noCollide = true; g3F.add(recPodFloor);
 addCurvedWall(g3F, -15.6, -8.2, 2.75, Math.PI * 0.65, Math.PI * 2.35, 3.1, matCurvedWoodWall);
 const recConsole = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.85, 0.9), matDarkBronze); recConsole.position.set(-15.6, 0.86, -8.2); g3F.add(recConsole);
 
@@ -267,21 +294,21 @@ addBathroomFixtures(g3F, -3.3, 10.3, false, Math.PI);
 
 // 4F — TOPOLOGY D: TWO EMBEDDED SKY COURTYARDS + WELLNESS + CRAFT + 14.4㎡ DUTY NANNY
 export const g4F = createFloorGroup('4F');
-const slab4F = new THREE.Mesh(new THREE.BoxGeometry(40, 0.38, 25), matTravertine); slab4F.position.y = 0.19; slab4F.castShadow = true; slab4F.receiveShadow = true; g4F.add(slab4F);
-registerShell(addOrganicSlabRibbon(g4F, 3.55, 0.34, matTravertine));
+createFloorSlab(g4F, 40, 0.38, 25, matTravertine, { holeRadius: STAIR_HOLE_RADIUS });
+registerShell(addOrganicSlabRibbon(g4F, 3.55, 0.34, matTravertine, { holeRadius: STAIR_HOLE_RADIUS }));
 addRationalGridColumns(g4F, 3.45, 0.4); addSpiralAtrium(g4F, 3.45, true); addExteriorGlassShell(g4F);
 for (let i = 0; i < 14; i++) {
   const slat = registerShell(new THREE.Mesh(new THREE.BoxGeometry(0.18, 3.3, 0.32), matWood));
-  slat.position.set(8.5 + i * 0.72, 2.05, 12.2 + Math.cos(i * 0.28) * 0.45); g4F.add(slat);
+  slat.position.set(8.5 + i * 0.72, 2.05, 12.2 + Math.cos(i * 0.28) * 0.45); slat.userData.noCollide = true; g4F.add(slat);
 }
 
 [[9.0, 0.0, 5.6, 5.6, -1], [-8.6, -1.0, 5.2, 5.2, 1]].forEach(([cx, cz, cw, cd, side]) => {
   addRoomFloor(g4F, cx, cz, cw, cd, new THREE.MeshStandardMaterial({ color: 0x4b6b43, roughness: 0.92 }), 0.44);
   const xL = cx - cw / 2, xR = cx + cw / 2, zN = cz - cd / 2, zS = cz + cd / 2;
-  addWallWithDoors(g4F, xL, zN, xR, zN, 3.2, [], matGlass, 0.12);
-  addWallWithDoors(g4F, xL, zS, xR, zS, 3.2, [], matGlass, 0.12);
-  addWallWithDoors(g4F, xL, zN, xL, zS, 3.2, side < 0 ? [{ pos: cd / 2, width: 1.4, type: 'pocket' }] : [], matGlass, 0.12);
-  addWallWithDoors(g4F, xR, zN, xR, zS, 3.2, side > 0 ? [{ pos: cd / 2, width: 1.4, type: 'pocket' }] : [], matGlass, 0.12);
+  addWallWithDoors(g4F, xL, zN, xR, zN, 3.2, [], matGlass, 0.14);
+  addWallWithDoors(g4F, xL, zS, xR, zS, 3.2, [], matGlass, 0.14);
+  addWallWithDoors(g4F, xL, zN, xL, zS, 3.2, side < 0 ? [{ pos: cd / 2, width: 1.4, type: 'pocket' }] : [], matGlass, 0.14);
+  addWallWithDoors(g4F, xR, zN, xR, zS, 3.2, side > 0 ? [{ pos: cd / 2, width: 1.4, type: 'pocket' }] : [], matGlass, 0.14);
   for (let b = 0; b < 4; b++) {
     const st = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 2.9, 6), matBamboo);
     st.position.set(cx - 1.2 + b * 0.8, 1.9, cz + (b % 2 === 0 ? -0.6 : 0.6)); g4F.add(st);
@@ -293,7 +320,7 @@ addWallWithDoors(g4F, 12.8, -5.2, 19.2, -5.2, 3.2, []);
 addWallWithDoors(g4F, 12.8, -11.8, 12.8, -5.2, 3.2, [{ pos: 3.3, width: 1.4, swingDir: [1, 0], type: 'double' }]);
 for (let i = 0; i < 4; i++) {
   const ym = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.04, 1.85), new THREE.MeshStandardMaterial({ color: 0x6ee7b7, roughness: 0.9 }));
-  ym.position.set(14.3 + i * 1.1, 0.47, -8.5); g4F.add(ym);
+  ym.position.set(14.3 + i * 1.1, 0.47, -8.5); ym.userData.noCollide = true; g4F.add(ym);
 }
 
 addRoomFloor(g4F, 16.0, -2.7, 6.4, 5.0, matServiceTile);
@@ -301,7 +328,21 @@ addWallWithDoors(g4F, 12.8, -0.2, 19.2, -0.2, 3.2, []);
 addWallWithDoors(g4F, 12.8, -5.2, 12.8, -0.2, 3.2, [{ pos: 2.5, width: 0.95, swingDir: [1, 0], hinge: 'start', type: 'single' }]);
 
 addRoomFloor(g4F, 16.0, 7.2, 6.4, 9.2, matStudioTile);
-const bar4 = new THREE.Mesh(new THREE.TorusGeometry(2.0, 0.4, 8, 20, Math.PI), matTravertine); bar4.rotation.x = Math.PI / 2; bar4.position.set(16.0, 0.95, 7.2); g4F.add(bar4);
+const bar4 = new THREE.Mesh(new THREE.TorusGeometry(2.0, 0.36, 8, 20, Math.PI), matTravertine);
+bar4.rotation.x = Math.PI / 2; bar4.position.set(16.0, 0.92, 7.2); bar4.userData.noCollide = true; g4F.add(bar4);
+registerArcCollider({
+  parent: g4F,
+  lx: 16.0,
+  lz: 7.2,
+  radius: 2.0,
+  halfThick: 0.36,
+  startAng: 0,
+  endAng: Math.PI,
+  lyMin: 0.4,
+  lyMax: 1.3,
+  convention: 'polar',
+  tag: 'bar4F',
+});
 
 addRoomFloor(g4F, 1.2, -9.3, 6.0, 5.0, matServiceTile);
 addWallWithDoors(g4F, -1.8, -11.8, -1.8, -6.8, 3.2, []);
@@ -347,15 +388,18 @@ addWallWithDoors(g4F, -8.4, 9.0, -8.4, 11.8, 3.2, []);
 addWallWithDoors(g4F, -11.4, 9.0, -8.4, 9.0, 3.2, [{ pos: 1.5, width: 0.85, type: 'pocket' }]);
 addBathroomFixtures(g4F, -9.9, 10.4, false, Math.PI);
 
-// 5F — TOPOLOGY E: CONCENTRIC ARC MASTER SANCTUARY (FIXED CURVE ORIENTATION + ALL DOORS!)
+// 5F — TOPOLOGY E: CONCENTRIC ARC MASTER SANCTUARY (MULLIONED PENTHOUSE CURTAIN WALL + ALL DOORS!)
 export const g5F = createFloorGroup('5F');
-const slab5F = new THREE.Mesh(new THREE.BoxGeometry(40, 0.38, 25), matTravertine); slab5F.position.y = 0.19; slab5F.castShadow = true; slab5F.receiveShadow = true; g5F.add(slab5F);
-registerShell(addOrganicSlabRibbon(g5F, 3.55, 0.36, matDarkBronze));
-addRationalGridColumns(g5F, 3.45, 0.4); addSpiralAtrium(g5F, 3.45, true);
-const g5S = registerShell(new THREE.Mesh(new THREE.BoxGeometry(34, 3.3, 0.14), matGlass)); g5S.position.set(-1.0, 2.05, 9.6); g5F.add(g5S);
-const g5N = registerShell(new THREE.Mesh(new THREE.BoxGeometry(34, 3.3, 0.14), matGlass)); g5N.position.set(-1.0, 2.05, -9.6); g5F.add(g5N);
-const g5E = registerShell(new THREE.Mesh(new THREE.BoxGeometry(0.14, 3.3, 19.2), matGlass)); g5E.position.set(16.0, 2.05, 0); g5F.add(g5E);
-const g5W = registerShell(new THREE.Mesh(new THREE.BoxGeometry(0.14, 3.3, 19.2), matGlass)); g5W.position.set(-18.0, 2.05, 0); g5F.add(g5W);
+createFloorSlab(g5F, 40, 0.38, 25, matTravertine, { holeRadius: STAIR_HOLE_RADIUS });
+registerShell(addOrganicSlabRibbon(g5F, 3.55, 0.36, matDarkBronze, { holeRadius: STAIR_HOLE_RADIUS }));
+addRationalGridColumns(g5F, 3.45, 0.4);
+addSpiralAtrium(g5F, 3.45, true);
+addExteriorGlassShell(g5F, 3.3, 2.05, {
+  xMin: -18.0,
+  xMax: 16.0,
+  zMin: -9.6,
+  zMax: 9.6,
+});
 
 addRoomFloor(g5F, 11.4, 1.8, 9.2, 8.0, matBedroomWood);
 addCurvedWall(g5F, 11.4, 1.8, 5.1, Math.PI * 1.24, Math.PI * 1.76, 3.2, matCurvedWoodWall);
@@ -363,7 +407,7 @@ addWallWithDoors(g5F, 6.8, 5.8, 16.0, 5.8, 3.2, [{ pos: 2.0, width: 1.5, swingDi
 addBedSet(g5F, 12.6, 1.8, -Math.PI / 2, 'king', false);
 
 const spaFloor5 = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 3.6, 0.08, 28), matBathTile);
-spaFloor5.scale.set(1.25, 1, 0.85); spaFloor5.position.set(11.2, 0.44, -6.0); g5F.add(spaFloor5);
+spaFloor5.scale.set(1.25, 1, 0.85); spaFloor5.position.set(11.2, 0.44, -6.0); spaFloor5.userData.noCollide = true; g5F.add(spaFloor5);
 addWallWithDoors(g5F, 6.4, -9.6, 6.4, -2.2, 3.2, []);
 addWallWithDoors(g5F, 6.4, -2.2, 16.0, -2.2, 3.2, [{ pos: 4.8, width: 1.5, swingDir: [0, -1], type: 'double' }]);
 addBathroomFixtures(g5F, 11.2, -6.0, true, 0);
@@ -401,37 +445,54 @@ addWallWithDoors(g5F, -10.8, -9.6, -10.8, -5.6, 3.2, [], matConcrete, 0.28);
 addWallWithDoors(g5F, -6.8, -9.6, -6.8, -5.6, 3.2, [], matConcrete, 0.28);
 addWallWithDoors(g5F, -10.8, -5.6, -6.8, -5.6, 3.2, [{ pos: 2.0, width: 0.95, swingDir: [0, 1], hinge: 'start', type: 'single' }], matConcrete, 0.28);
 
-// --- ROOF (19.7m+, Excluded from 5-story count) ---
+// --- ROOF (19.7m+, Excluded from 5-story count, with Organic Tempered Glass Parapet & Walkable Skylight Headhouse!) ---
 export const gRoof = createFloorGroup('roof');
-addOrganicSlabRibbon(gRoof, 0.0, 0.42, matTravertine);
-const skylight = new THREE.Mesh(new THREE.SphereGeometry(3.6, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2.2), matGlass);
-skylight.scale.set(1.25, 0.45, 1.0); skylight.position.set(0, 0.42, 0); gRoof.add(skylight);
-const skyRing = new THREE.Mesh(new THREE.TorusGeometry(3.8, 0.16, 10, 32), matDarkBronze);
-skyRing.rotation.x = Math.PI / 2; skyRing.scale.set(1.2, 0.96, 1); skyRing.position.set(0, 0.48, 0); gRoof.add(skyRing);
-gRoof.add(createOrganicFlatShape([[4, -8], [17, -7], [18, 5], [14, 10], [5, 9], [3, 1]], 0.16, matWood, 0.42));
+addOrganicSlabRibbon(gRoof, 0.0, 0.42, matTravertine, {
+  holeRadius: STAIR_HOLE_RADIUS,
+  isWalkableRoof: true,
+  addParapet: true,
+});
+const roofWoodPts = [[4, -8], [17, -7], [18, 5], [14, 10], [5, 9], [3.5, 1]];
+gRoof.add(createOrganicFlatShape(roofWoodPts, 0.16, matWood, 0.42));
+registerPolygonSurface({ parent: gRoof, points: roofWoodPts, lyTop: 0.58 });
+
 const skyCanopy = createOrganicFlatShape([[5, -7], [16, -6], [16.5, 3], [11, 6], [5, 3]], 0.22, matDarkBronze, 3.25);
-skyCanopy.castShadow = true; gRoof.add(skyCanopy);
+skyCanopy.castShadow = true; skyCanopy.userData.noCollide = true; gRoof.add(skyCanopy);
 [[6.5, -5], [14.8, -4.5], [14.8, 2.2], [6.5, 2.0]].forEach(([px, pz]) => {
   const post = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 2.9, 10), matDarkBronze); post.position.set(px, 1.88, pz); gRoof.add(post);
 });
 gRoof.add(createOrganicFlatShape([[-18, -9], [-7, -9], [-6, 6], [-16, 8], [-19, 0]], 0.35, new THREE.MeshStandardMaterial({ color: 0x4b6b43, roughness: 0.9 }), 0.42));
+
 // Roof Sky Lounge Sofas, Fire Table & Concealed Solar Array
-const roofSofa = new THREE.Mesh(new THREE.TorusGeometry(2.4, 0.48, 8, 20, Math.PI * 1.2), matSofa);
-roofSofa.rotation.x = Math.PI / 2; roofSofa.position.set(10.5, 0.88, -1.2); gRoof.add(roofSofa);
+const roofSofa = new THREE.Mesh(new THREE.TorusGeometry(2.4, 0.44, 8, 20, Math.PI * 1.2), matSofa);
+roofSofa.rotation.x = Math.PI / 2; roofSofa.position.set(10.5, 0.88, -1.2); roofSofa.userData.noCollide = true; gRoof.add(roofSofa);
+registerArcCollider({
+  parent: gRoof,
+  lx: 10.5,
+  lz: -1.2,
+  radius: 2.4,
+  halfThick: 0.44,
+  startAng: 0,
+  endAng: Math.PI * 1.2,
+  lyMin: 0.55,
+  lyMax: 1.35,
+  convention: 'polar',
+  tag: 'roofSofa',
+});
 const roofFire = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.48, 16), matWarmGlow);
 roofFire.position.set(10.5, 0.74, -1.2); gRoof.add(roofFire);
 for (let i = 0; i < 3; i++) {
-  const sp = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.12, 1.8), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.2, metalness: 0.8 }));
+  const sp = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.12, 1.8), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.16, metalness: 0.84, envMapIntensity: 1.3 }));
   sp.position.set(-13.5, 0.95, -5.0 + i * 2.5); sp.rotation.x = 0.25; gRoof.add(sp);
 }
 
-
+// Build continuous 8-level walkable helical staircase (B2 -> B1 -> 1F -> 2F -> 3F -> 4F -> 5F -> Roof)
+buildEstateStairs();
 
 // B2 Micro-Details: 50m Olympic Pool Lane Dividers + KTV Glowing Stage
 for (let lx = 28; lx <= 36; lx += 2.6) {
   const lane = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 48), new THREE.MeshBasicMaterial({ color: 0xe0f2fe }));
-  lane.position.set(lx, 0.65, 0); gB2.add(lane);
+  lane.position.set(lx, 0.65, 0); lane.userData.noCollide = true; gB2.add(lane);
 }
 const ktvStage = new THREE.Mesh(new THREE.BoxGeometry(8.5, 0.35, 3.2), new THREE.MeshStandardMaterial({ color: 0x3b2d5e, emissive: 0x8b5cf6, emissiveIntensity: 0.35 }));
 ktvStage.position.set(10, 0.62, 35.5); gB2.add(ktvStage);
-

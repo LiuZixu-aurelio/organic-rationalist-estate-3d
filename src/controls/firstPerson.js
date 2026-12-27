@@ -7,11 +7,22 @@ import {
   requestShadowUpdate,
 } from '../core/scene.js';
 import { state, planState, fpState } from '../core/state.js';
-import { floorBaseY } from '../world/buildingHelpers.js';
+import {
+  sampleGroundHeight,
+  movePlayerWithCollision,
+} from '../core/collision.js';
+import {
+  floorGroups,
+  floorBaseY,
+  floorOrder,
+} from '../world/buildingHelpers.js';
 import { orbit } from './orbitControls.js';
 
 let _hooks = {
   selectFloor: () => {},
+  syncFloorUi: () => {},
+  setExplode: () => {},
+  setShellCutaway: () => {},
   setGroundTransparency: () => {},
   setPlanMode: () => {},
   updateAutoRotateBtn: () => {},
@@ -27,23 +38,54 @@ const fpPerfBadge = document.getElementById('fp-perf-badge');
 const QUALITY_ORDER = ['auto', 'performance', 'high'];
 const QUALITY_LABELS = { auto: '画质:自动', performance: '画质:极速', high: '画质:高清' };
 
-// Reusable scratch vectors (zero per-frame GC allocations)
+// Reusable scratch vectors & physics state (zero per-frame GC allocations)
 const _forward = new THREE.Vector3();
 const _right = new THREE.Vector3();
 const _move = new THREE.Vector3();
 const _lookTarget = new THREE.Vector3();
+const _phys = { x: 3.5, z: 22.0, feetY: 0.0, velY: 0.0 };
 
+// Spawn positions facing the Grand Entrance, Mullioned Glass Curtain Walls & Central Helical Staircase
 export const FP_SPAWNS = {
-  all:  { x: 11.0, z: 36.0, yaw: 0.24, pitch: 0.02, y: 1.8 },
-  '1F': { x: 0.2,  z: 7.2,  yaw: 0.0,  pitch: -0.02, y: floorBaseY['1F'] + 2.15 },
-  '2F': { x: 0.0,  z: 4.5,  yaw: 0.0,  pitch: -0.04, y: floorBaseY['2F'] + 2.15 },
-  '3F': { x: 1.5,  z: 1.8,  yaw: -0.55, pitch: -0.03, y: floorBaseY['3F'] + 2.15 },
-  '4F': { x: 0.0,  z: 2.2,  yaw: 0.0,  pitch: -0.02, y: floorBaseY['4F'] + 2.15 },
-  '5F': { x: -1.5, z: 3.5,  yaw: -1.05, pitch: -0.02, y: floorBaseY['5F'] + 2.15 },
-  roof: { x: 7.0,  z: 3.0,  yaw: 0.85, pitch: -0.06, y: floorBaseY.roof + 2.15 },
-  B1:   { x: 0.0,  z: 14.0, yaw: 0.62, pitch: -0.02, y: floorBaseY.B1 + 2.15 },
-  B2:   { x: 0.0,  z: 0.0,  yaw: -1.57, pitch: -0.02, y: floorBaseY.B2 + 2.15 },
+  all:  { x: 3.5,  z: 22.0, yaw: 0.18,  pitch: 0.04,  probeY: 0.4 },
+  '1F': { x: 0.0,  z: 4.8,  yaw: 0.08,  pitch: -0.02, probeY: floorBaseY['1F'] + 0.8 },
+  '2F': { x: 0.0,  z: 4.2,  yaw: 0.05,  pitch: -0.03, probeY: floorBaseY['2F'] + 0.8 },
+  '3F': { x: 0.0,  z: 3.6,  yaw: -0.22, pitch: -0.03, probeY: floorBaseY['3F'] + 0.8 },
+  '4F': { x: 0.0,  z: 3.2,  yaw: 0.05,  pitch: -0.02, probeY: floorBaseY['4F'] + 0.8 },
+  '5F': { x: -2.2, z: 3.0,  yaw: -0.45, pitch: -0.02, probeY: floorBaseY['5F'] + 0.8 },
+  roof: { x: 0.0,  z: 3.4,  yaw: -0.75, pitch: -0.04, probeY: floorBaseY.roof + 0.8 },
+  B1:   { x: 0.0,  z: 4.0,  yaw: 0.25,  pitch: -0.02, probeY: floorBaseY.B1 + 0.8 },
+  B2:   { x: 0.0,  z: 3.4,  yaw: 0.05,  pitch: -0.02, probeY: floorBaseY.B2 + 0.8 },
 };
+
+function ensureFullBuildingForWalkthrough() {
+  _hooks.setExplode(0);
+  state.explodeFactor = 0;
+  state.goalExplode = 0;
+  for (let i = 0; i < floorOrder.length; i++) {
+    const k = floorOrder[i];
+    floorGroups[k].visible = true;
+    floorGroups[k].position.y = floorBaseY[k];
+  }
+  _hooks.setShellCutaway(false);
+  _hooks.setGroundTransparency(0);
+  state.groundTransparency = 0;
+  state.goalGroundTrans = 0;
+}
+
+function detectFloorFromPosition(x, feetY, z) {
+  if (feetY < -6.1) return 'B2';
+  if (feetY < -1.8) return 'B1';
+  if (feetY < 2.6) {
+    const insideHouse = Math.abs(x) < 19.3 && z > -13.4 && z < 10.4;
+    return insideHouse ? '1F' : 'all';
+  }
+  if (feetY < 6.7) return '2F';
+  if (feetY < 10.5) return '3F';
+  if (feetY < 14.3) return '4F';
+  if (feetY < 18.2) return '5F';
+  return 'roof';
+}
 
 function syncQualityButton() {
   if (!btnFpQuality) return;
@@ -62,19 +104,24 @@ export function updateFpPerfBadge(fps, drawCalls) {
 }
 
 export function teleportFpToFloor(floorKey) {
-  _hooks.selectFloor(floorKey);
+  ensureFullBuildingForWalkthrough();
   const sp = FP_SPAWNS[floorKey] || FP_SPAWNS.all;
-  fpState.pos.set(sp.x, sp.y, sp.z);
+  const groundY = sampleGroundHeight(sp.x, sp.z, sp.probeY, 0.8);
+
+  fpState.feetY = groundY;
+  fpState.velY = 0;
+  fpState.eyeHeight = 1.66;
+  fpState.eyeOffset = groundY + fpState.eyeHeight;
+  fpState.pos.set(sp.x, fpState.eyeOffset, sp.z);
   fpState.yaw = sp.yaw;
   fpState.pitch = sp.pitch;
-  fpState.eyeOffset = sp.y;
-  if (floorKey === 'B1' || floorKey === 'B2') _hooks.setGroundTransparency(92);
-  else _hooks.setGroundTransparency(0);
-  document.querySelectorAll('.fp-floor-btn').forEach((b) => {
-    b.classList.toggle('bg-amber-400/30', b.dataset.fpFloor === floorKey);
-    b.classList.toggle('text-amber-100', b.dataset.fpFloor === floorKey);
-  });
+
+  _hooksSyncFloor(floorKey);
   requestShadowUpdate();
+}
+
+function _hooksSyncFloor(floorKey) {
+  _hooks.syncFloorUi(floorKey);
 }
 
 export function setFirstPersonMode(enabled) {
@@ -84,9 +131,9 @@ export function setFirstPersonMode(enabled) {
   fpHud.classList.toggle('hidden-fp', !enabled);
   fpCrosshair.classList.toggle('hidden-fp', !enabled);
 
-  // Wider natural walkthrough FOV & tighter far plane for better GPU frustum culling
-  camera.fov = enabled ? 58 : 42;
-  camera.near = enabled ? 0.25 : 0.3;
+  // Wider natural walkthrough FOV & tighter near/far plane so walls never clip camera near plane
+  camera.fov = enabled ? 60 : 42;
+  camera.near = enabled ? 0.16 : 0.3;
   camera.far = enabled ? 340 : 620;
   camera.updateProjectionMatrix();
 
@@ -145,23 +192,44 @@ export function updateFirstPerson(dt, t) {
   if (k.KeyS || k.ArrowDown) _move.sub(_forward);
   if (k.KeyD || k.ArrowRight) _move.add(_right);
   if (k.KeyA || k.ArrowLeft) _move.sub(_right);
-  if (k.KeyE) fpState.eyeOffset += 3.5 * dt;
-  if (k.KeyQ) {
-    const minEye = floorBaseY[state.activeFloor] !== undefined ? floorBaseY[state.activeFloor] + 1.0 : 0.8;
-    fpState.eyeOffset = Math.max(minEye, fpState.eyeOffset - 3.5 * dt);
-  }
 
-  const speed = (k.ShiftLeft || k.ShiftRight) ? 13.5 : 6.2;
+  // Q/E: smooth crouch / tiptoe eye height adjustment (cannot fly through ceilings)
+  if (k.KeyE) fpState.eyeHeight = Math.min(2.02, fpState.eyeHeight + 1.4 * dt);
+  if (k.KeyQ) fpState.eyeHeight = Math.max(1.12, fpState.eyeHeight - 1.4 * dt);
+
+  const speed = (k.ShiftLeft || k.ShiftRight) ? 10.2 : 5.4;
   let moving = false;
+  let dx = 0;
+  let dz = 0;
   if (_move.lengthSq() > 0) {
     _move.normalize().multiplyScalar(speed * dt);
-    fpState.pos.add(_move);
+    dx = _move.x;
+    dz = _move.z;
     moving = true;
   }
-  fpState.pos.x = Math.max(-47, Math.min(47, fpState.pos.x));
-  fpState.pos.z = Math.max(-47, Math.min(47, fpState.pos.z));
-  const bob = moving ? Math.sin(t * 9.5) * 0.055 : 0;
+
+  _phys.x = fpState.pos.x;
+  _phys.z = fpState.pos.z;
+  _phys.feetY = fpState.feetY;
+  _phys.velY = fpState.velY;
+
+  movePlayerWithCollision(_phys, dx, dz, dt);
+
+  const actualMoved = Math.hypot(_phys.x - fpState.pos.x, _phys.z - fpState.pos.z) > 0.002;
+  fpState.pos.x = _phys.x;
+  fpState.pos.z = _phys.z;
+  fpState.feetY = _phys.feetY;
+  fpState.velY = _phys.velY;
+
+  const bob = (moving && actualMoved) ? Math.sin(t * 9.8) * 0.038 : 0;
+  fpState.eyeOffset = fpState.feetY + fpState.eyeHeight;
   fpState.pos.y = fpState.eyeOffset + bob;
+
+  // Automatically sync active floor UI & room inspector as player climbs stairs or enters rooms
+  const detectedFloor = detectFloorFromPosition(fpState.pos.x, fpState.feetY, fpState.pos.z);
+  if (detectedFloor !== state.activeFloor) {
+    _hooks.syncFloorUi(detectedFloor);
+  }
 
   camera.position.copy(fpState.pos);
   _lookTarget.set(

@@ -23,10 +23,52 @@ export function detectGpuInfo(renderer) {
 }
 
 /**
+ * Box-project world/group-space meter coordinates onto UVs so procedural stone, wood,
+ * grass, plaster, and concrete textures never stretch across different box sizes.
+ */
+export function applyWorldUvToGeometry(geo) {
+  const posAttr = geo.getAttribute('position');
+  if (!posAttr) return geo;
+  if (!geo.getAttribute('normal')) {
+    geo.computeVertexNormals();
+  }
+  const normAttr = geo.getAttribute('normal');
+  const count = posAttr.count;
+  const uvs = new Float32Array(count * 2);
+
+  for (let i = 0; i < count; i++) {
+    const x = posAttr.getX(i);
+    const y = posAttr.getY(i);
+    const z = posAttr.getZ(i);
+    const ax = Math.abs(normAttr.getX(i));
+    const ay = Math.abs(normAttr.getY(i));
+    const az = Math.abs(normAttr.getZ(i));
+
+    let u;
+    let v;
+    if (ay >= ax && ay >= az) {
+      u = x;
+      v = z;
+    } else if (ax >= ay && ax >= az) {
+      u = z;
+      v = y;
+    } else {
+      u = x;
+      v = y;
+    }
+    uvs[i * 2] = u;
+    uvs[i * 2 + 1] = v;
+  }
+
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  return geo;
+}
+
+/**
  * Normalize a BufferGeometry so it can be safely merged with peers in the same material bucket.
  */
-function normalizeGeometryForMerge(sourceGeo, matrix, needUv) {
-  let geo = sourceGeo.index ? sourceGeo.toNonIndexed() : sourceGeo.clone();
+function normalizeGeometryForMerge(sourceGeo, matrix, needUv, useWorldUv) {
+  const geo = sourceGeo.index ? sourceGeo.toNonIndexed() : sourceGeo.clone();
   geo.applyMatrix4(matrix);
 
   if (!geo.getAttribute('normal')) {
@@ -39,11 +81,12 @@ function normalizeGeometryForMerge(sourceGeo, matrix, needUv) {
     return null;
   }
 
-  // Ensure consistent attribute set: position, normal, and optionally uv
   const keep = new Set(['position', 'normal']);
   if (needUv) {
     keep.add('uv');
-    if (!geo.getAttribute('uv')) {
+    if (useWorldUv) {
+      applyWorldUvToGeometry(geo);
+    } else if (!geo.getAttribute('uv')) {
       geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(posAttr.count * 2), 2));
     }
   }
@@ -101,7 +144,24 @@ export function batchStaticGroup(rootGroup, excludeSet = new Set()) {
   const toRemove = [];
 
   function walk(node) {
+    if (node.userData && node.userData.colliderOnly) {
+      toRemove.push(node);
+      return;
+    }
     if (excludeSet.has(node) || (node.userData && node.userData.dynamic)) {
+      // If an excluded mesh uses worldUV, project its UVs in local meter space
+      if (
+        excludeSet.has(node) &&
+        node.isMesh &&
+        node.geometry &&
+        node.material &&
+        node.material.userData &&
+        node.material.userData.worldUV &&
+        !node.geometry.userData.worldUvApplied
+      ) {
+        applyWorldUvToGeometry(node.geometry);
+        node.geometry.userData.worldUvApplied = true;
+      }
       return;
     }
 
@@ -114,14 +174,15 @@ export function batchStaticGroup(rootGroup, excludeSet = new Set()) {
           material: mat,
           castShadow: node.castShadow,
           receiveShadow: node.receiveShadow,
-          needUv: Boolean(mat.map || mat.normalMap || mat.roughnessMap || mat.aoMap),
+          needUv: Boolean(mat.map || mat.bumpMap || mat.normalMap || mat.roughnessMap || mat.aoMap),
+          useWorldUv: Boolean(mat.userData && mat.userData.worldUV),
           geometries: [],
           sources: [],
         };
         meshBuckets.set(key, bucket);
       }
       relMatrix.multiplyMatrices(invRoot, node.matrixWorld);
-      const norm = normalizeGeometryForMerge(node.geometry, relMatrix, bucket.needUv);
+      const norm = normalizeGeometryForMerge(node.geometry, relMatrix, bucket.needUv, bucket.useWorldUv);
       if (norm) {
         bucket.geometries.push(norm);
         bucket.sources.push(node);
@@ -145,7 +206,6 @@ export function batchStaticGroup(rootGroup, excludeSet = new Set()) {
       return;
     }
 
-    // Copy children array since we won't mutate during traversal
     const children = node.children;
     for (let i = 0; i < children.length; i++) {
       walk(children[i]);
@@ -158,12 +218,16 @@ export function batchStaticGroup(rootGroup, excludeSet = new Set()) {
   let originalMeshCount = 0;
 
   for (const bucket of meshBuckets.values()) {
-    if (bucket.geometries.length < 2) {
+    if (bucket.geometries.length < 2 && !bucket.useWorldUv) {
       bucket.geometries.forEach((g) => g.dispose());
       continue;
     }
-    const mergedGeo = BufferGeometryUtils.mergeBufferGeometries(bucket.geometries, false);
-    bucket.geometries.forEach((g) => g.dispose());
+    const mergedGeo = bucket.geometries.length === 1
+      ? bucket.geometries[0]
+      : BufferGeometryUtils.mergeBufferGeometries(bucket.geometries, false);
+    if (bucket.geometries.length > 1) {
+      bucket.geometries.forEach((g) => g.dispose());
+    }
     if (!mergedGeo) continue;
 
     mergedGeo.computeBoundingSphere();
@@ -194,7 +258,6 @@ export function batchStaticGroup(rootGroup, excludeSet = new Set()) {
     bucket.sources.forEach((src) => toRemove.push(src));
   }
 
-  // Detach merged source meshes and prune empty static container groups
   toRemove.forEach((obj) => {
     if (obj.parent) obj.parent.remove(obj);
     if (obj.geometry) obj.geometry.dispose();

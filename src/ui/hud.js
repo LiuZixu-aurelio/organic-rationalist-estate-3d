@@ -1,5 +1,6 @@
 import { scene, requestShadowUpdate } from '../core/scene.js';
-import { state, planState } from '../core/state.js';
+import { applyEnvironmentMap } from '../core/environment.js';
+import { state, planState, fpState } from '../core/state.js';
 import { FLOOR_INFO } from '../data/floorMetadata.js';
 import { exteriorShellMeshes, matWarmGlow } from '../core/materials.js';
 import { hemiLight, sunLight, nightPointLights } from '../core/lighting.js';
@@ -8,7 +9,7 @@ import { floorGroups, floorBaseY, floorOrder } from '../world/buildingHelpers.js
 import { orbit, CAM_PRESETS } from '../controls/orbitControls.js';
 import { renderPlanView } from './planView.js';
 
-export function initHud() {
+export function initHud({ onFpTeleport } = {}) {
   const sliderExplode = document.getElementById('slider-explode'), valExplode = document.getElementById('val-explode');
   const sliderGround = document.getElementById('slider-ground'), valGround = document.getElementById('val-ground');
 
@@ -46,10 +47,22 @@ export function initHud() {
     `).join('');
   }
 
-  function selectFloor(floorKey) {
+  function syncFloorUi(floorKey) {
     state.activeFloor = floorKey;
     document.querySelectorAll('.floor-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.floor === floorKey));
+    document.querySelectorAll('.fp-floor-btn').forEach((b) => {
+      b.classList.toggle('bg-amber-400/30', b.dataset.fpFloor === floorKey);
+      b.classList.toggle('text-amber-100', b.dataset.fpFloor === floorKey);
+    });
     renderInspector(floorKey);
+  }
+
+  function selectFloor(floorKey) {
+    if (fpState.active && onFpTeleport) {
+      onFpTeleport(floorKey);
+      return;
+    }
+    syncFloorUi(floorKey);
     if (typeof planState !== 'undefined' && planState.active) renderPlanView(floorKey);
     if (floorKey === 'all') {
       floorOrder.forEach(k => { floorGroups[k].visible = true; });
@@ -110,6 +123,7 @@ export function initHud() {
 
   function setLighting(mode) {
     state.lighting = mode;
+    applyEnvironmentMap(mode);
     ['day', 'dusk', 'night'].forEach(m => {
       const btn = document.getElementById(`btn-light-${m}`), mbtn = document.getElementById(`btn-m-${m}`);
       if (btn) btn.classList.toggle('active', m === mode);
@@ -118,18 +132,18 @@ export function initHud() {
     });
     if (mode === 'day') {
       scene.background.setHex(0xcfdbe6); scene.fog.color.setHex(0xcfdbe6);
-      sunLight.color.setHex(0xfff6e8); sunLight.intensity = 1.35; sunLight.position.set(68, 96, 58);
-      hemiLight.intensity = 0.8; matWarmGlow.emissiveIntensity = 0.4;
+      sunLight.color.setHex(0xfff6e8); sunLight.intensity = 1.38; sunLight.position.set(68, 96, 58);
+      hemiLight.intensity = 0.72; matWarmGlow.emissiveIntensity = 0.45;
       nightPointLights.forEach(p => { p.light.intensity = p.base; });
     } else if (mode === 'dusk') {
       scene.background.setHex(0x3a2d3b); scene.fog.color.setHex(0x3a2d3b);
-      sunLight.color.setHex(0xff9d5c); sunLight.intensity = 1.15; sunLight.position.set(-80, 32, 48);
-      hemiLight.intensity = 0.45; matWarmGlow.emissiveIntensity = 1.15;
+      sunLight.color.setHex(0xff9d5c); sunLight.intensity = 1.18; sunLight.position.set(-80, 32, 48);
+      hemiLight.intensity = 0.42; matWarmGlow.emissiveIntensity = 1.2;
       nightPointLights.forEach(p => { p.light.intensity = p.base * 2.1; });
     } else {
       scene.background.setHex(0x0c1322); scene.fog.color.setHex(0x0c1322);
-      sunLight.color.setHex(0x7ca2d6); sunLight.intensity = 0.32; sunLight.position.set(45, 78, -50);
-      hemiLight.intensity = 0.25; matWarmGlow.emissiveIntensity = 1.85;
+      sunLight.color.setHex(0x7ca2d6); sunLight.intensity = 0.34; sunLight.position.set(45, 78, -50);
+      hemiLight.intensity = 0.24; matWarmGlow.emissiveIntensity = 1.9;
       nightPointLights.forEach(p => { p.light.intensity = p.base * 3.4; });
     }
     requestShadowUpdate();
@@ -213,6 +227,7 @@ export function initHud() {
 
   return {
     selectFloor,
+    syncFloorUi,
     setExplode,
     setGroundTransparency,
     setShellCutaway,
