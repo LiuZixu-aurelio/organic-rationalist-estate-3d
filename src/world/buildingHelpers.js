@@ -40,9 +40,16 @@ export function addRoomFloor(parent, x, z, w, d, mat, y = 0.42) {
 export function addPartition(parent, x, z, w, d, h = 3.2, mat = matInteriorWall, yBase = 0.4) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, yBase + h / 2, z); m.castShadow = true; m.receiveShadow = true; parent.add(m); return m;
 }
+const _doubleSideMatCache = new WeakMap();
 export function addCurvedWall(parent, cx, cz, radius, startAng, endAng, h = 3.2, mat = matCurvedWoodWall, yBase = 0.4) {
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, h, 24, 1, true, startAng, endAng - startAng), mat.clone());
-  m.material.side = THREE.DoubleSide; m.position.set(cx, yBase + h / 2, cz); parent.add(m);
+  let dsMat = _doubleSideMatCache.get(mat);
+  if (!dsMat) {
+    dsMat = mat.clone();
+    dsMat.side = THREE.DoubleSide;
+    _doubleSideMatCache.set(mat, dsMat);
+  }
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, h, 24, 1, true, startAng, endAng - startAng), dsMat);
+  m.position.set(cx, yBase + h / 2, cz); parent.add(m);
   return m;
 }
 
@@ -156,6 +163,7 @@ export function addRationalGridColumns(parent, h = 3.6, yBase = 0.4) {
     });
   });
 }
+const _coveGlowLineMat = new THREE.LineBasicMaterial({ color: 0xf6d39c, transparent: true, opacity: 0.38 });
 export function addOrganicSlabRibbon(parent, yPos, thickness = 0.34, mat = matTravertine) {
   const shape = new THREE.Shape(); const w = 20.6, d = 13.0;
   shape.moveTo(-w + 3, -d); shape.lineTo(w - 4, -d);
@@ -169,7 +177,7 @@ export function addOrganicSlabRibbon(parent, yPos, thickness = 0.34, mat = matTr
   const mesh = new THREE.Mesh(geo, mat); mesh.position.y = yPos + thickness; mesh.castShadow = true; mesh.receiveShadow = true; parent.add(mesh);
   // Recessed warm architectural cove light strip along the underside edge
   const glowGeo = new THREE.EdgesGeometry(geo, 35);
-  const glowLine = new THREE.LineSegments(glowGeo, new THREE.LineBasicMaterial({ color: 0xf6d39c, transparent: true, opacity: 0.38 }));
+  const glowLine = new THREE.LineSegments(glowGeo, _coveGlowLineMat);
   glowLine.position.y = yPos + thickness - 0.02;
   parent.add(glowLine);
   return mesh;
@@ -211,18 +219,29 @@ export function addBathroomFixtures(parent, x, z, hasTub = true, rotY = 0) {
   }
   g.position.set(x, 0.44, z); g.rotation.y = rotY; parent.add(g);
 }
+
+const _carBodyMatCache = new Map();
+const _carCabinMat = new THREE.MeshStandardMaterial({ color: 0x161a20, roughness: 0.1, metalness: 0.85 });
+const _carWheelMat = new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.85 });
+const _carHeadMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xeef6ff, emissiveIntensity: 0.9 });
+const _carBodyGeo = new THREE.BoxGeometry(1.9, 0.6, 4.5);
+const _carCabinGeo = new THREE.BoxGeometry(1.58, 0.5, 2.2);
+const _carHeadGeo = new THREE.BoxGeometry(1.68, 0.1, 0.06);
+const _carWheelGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.24, 10).rotateZ(Math.PI / 2);
+
 export function createLuxuryCar(colorHex) {
   const car = new THREE.Group();
-  const bodyMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.22, metalness: 0.72 });
-  const cabinMat = new THREE.MeshStandardMaterial({ color: 0x161a20, roughness: 0.1, metalness: 0.85 });
-  const wheelMat = new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.85 });
-  const body = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.6, 4.5), bodyMat); body.position.y = 0.54; car.add(body);
-  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.5, 2.2), cabinMat); cabin.position.set(0, 1.02, -0.15); car.add(cabin);
-  const head = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.1, 0.06), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xeef6ff, emissiveIntensity: 0.9 }));
+  let bodyMat = _carBodyMatCache.get(colorHex);
+  if (!bodyMat) {
+    bodyMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.22, metalness: 0.72 });
+    _carBodyMatCache.set(colorHex, bodyMat);
+  }
+  const body = new THREE.Mesh(_carBodyGeo, bodyMat); body.position.y = 0.54; car.add(body);
+  const cabin = new THREE.Mesh(_carCabinGeo, _carCabinMat); cabin.position.set(0, 1.02, -0.15); car.add(cabin);
+  const head = new THREE.Mesh(_carHeadGeo, _carHeadMat);
   head.position.set(0, 0.64, 2.26); car.add(head);
-  const wheelGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.24, 10).rotateZ(Math.PI / 2);
   [[-0.92, 1.35], [0.92, 1.35], [-0.92, -1.35], [0.92, -1.35]].forEach(([wx, wz]) => {
-    const w = new THREE.Mesh(wheelGeo, wheelMat); w.position.set(wx, 0.32, wz); car.add(w);
+    const w = new THREE.Mesh(_carWheelGeo, _carWheelMat); w.position.set(wx, 0.32, wz); car.add(w);
   });
   return car;
 }

@@ -98,6 +98,7 @@ addWallWithDoors(gB1, -8, -6, -8, 10, 3.6, [], matGlass, 0.16);
 addWallWithDoors(gB1, 12, -6, 12, 10, 3.6, [], matGlass, 0.16);
 
 export const turntableGroup = new THREE.Group(); turntableGroup.position.set(-14, 0.44, 5);
+turntableGroup.userData.dynamic = true;
 const ttDisc = new THREE.Mesh(new THREE.CylinderGeometry(6.0, 6.0, 0.1, 32), new THREE.MeshStandardMaterial({ color: 0x1e242c, roughness: 0.28, metalness: 0.5 }));
 turntableGroup.add(ttDisc);
 const ttRing = new THREE.Mesh(new THREE.TorusGeometry(6.0, 0.08, 8, 36), matWarmGlow); ttRing.rotation.x = Math.PI / 2; turntableGroup.add(ttRing);

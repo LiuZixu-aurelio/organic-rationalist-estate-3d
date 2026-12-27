@@ -131,8 +131,8 @@ export const matWood = new THREE.MeshStandardMaterial({
   map: createWoodTexture('#96704c', 4, 4), roughness: 0.75, metalness: 0.05
 });
 export const matDarkBronze = new THREE.MeshStandardMaterial({ color: 0x292624, roughness: 0.38, metalness: 0.68 });
-export const matGlass = new THREE.MeshPhysicalMaterial({
-  color: 0x9fc5de, transparent: true, opacity: 0.32, roughness: 0.08, metalness: 0.14, depthWrite: false
+export const matGlass = new THREE.MeshStandardMaterial({
+  color: 0x9fc5de, transparent: true, opacity: 0.32, roughness: 0.1, metalness: 0.18, depthWrite: false
 });
 export const matInteriorWall = new THREE.MeshStandardMaterial({ color: 0xf1ede5, roughness: 0.85, metalness: 0.02 });
 export const matCurvedWoodWall = new THREE.MeshStandardMaterial({ color: 0xa67c52, roughness: 0.68, metalness: 0.06 });

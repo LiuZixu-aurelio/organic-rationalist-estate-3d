@@ -17,7 +17,9 @@
   <div id="fp-hud" class="hidden-fp fixed bottom-16 left-1/2 -translate-x-1/2 z-30 glass-panel rounded-2xl px-3 py-2 flex flex-col sm:flex-row items-center gap-2 text-[11px] text-gray-200 max-w-[96vw]">
     <div class="flex items-center gap-1.5 whitespace-nowrap">
       <span class="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-200 font-semibold">第一视角</span>
-      <span class="text-gray-300">WASD/方向键 移动 · 拖拽环视 · Shift 加速 · Q/E 调高 · V/ESC 退出</span>
+      <span id="fp-perf-badge" class="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 font-mono text-[10px]" title="实时帧率与GPU渲染状态">-- FPS</span>
+      <button id="btn-fp-quality" class="px-1.5 py-0.5 rounded-md bg-white/10 hover:bg-sky-400/25 text-sky-200 border border-white/10 transition" title="切换画质与GPU渲染负载">画质:自动</button>
+      <span class="text-gray-300 hidden lg:inline">WASD/方向键 移动 · 拖拽环视 · Shift 加速 · Q/E 调高 · V/ESC 退出</span>
     </div>
     <div class="flex items-center gap-1 overflow-x-auto max-w-full">
       <button data-fp-floor="all" class="fp-floor-btn px-1.5 py-0.5 rounded-md bg-white/10 hover:bg-amber-400/25 text-amber-100">院落</button>

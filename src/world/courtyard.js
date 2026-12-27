@@ -25,7 +25,17 @@ import { addAccentLight } from '../core/lighting.js';
 export const groundGroup = new THREE.Group();
 scene.add(groundGroup);
 export const groundMaterials = [];
-function registerGroundMat(mat) { mat.transparent = true; mat.opacity = 1.0; groundMaterials.push(mat); return mat; }
+function registerGroundMat(mat) {
+  mat.userData.alwaysTransparent = Boolean(mat.transparent);
+  mat.userData.baseOpacity = mat.opacity !== undefined ? mat.opacity : 1.0;
+  if (!mat.userData.alwaysTransparent) {
+    mat.transparent = false;
+    mat.opacity = 1.0;
+    mat.depthWrite = true;
+  }
+  groundMaterials.push(mat);
+  return mat;
+}
 
 const matLawn = registerGroundMat(new THREE.MeshStandardMaterial({ map: createGrassTexture(), roughness: 0.92 }));
 const matMoundLawn = registerGroundMat(new THREE.MeshStandardMaterial({ color: 0x567749, roughness: 0.94 }));
@@ -233,7 +243,7 @@ const pedWaterChannel = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.14, 24), mat
 pedWaterChannel.position.set(19.2, 0.07, 33); groundGroup.add(pedWaterChannel);
 
 // Dual-Lane Underground Garage Ramp
-const rampGroup = new THREE.Group(); scene.add(rampGroup);
+export const rampGroup = new THREE.Group(); scene.add(rampGroup);
 const rampApproach = new THREE.Mesh(new THREE.BoxGeometry(22, 0.12, 7.6), matPaving);
 rampApproach.position.set(-15, 0.06, 39.5); rampApproach.receiveShadow = true; groundGroup.add(rampApproach);
 const rampLen = 28, rampW = 7.4, rampDrop = 4.2, rampAngle = Math.atan2(rampDrop, rampLen);
@@ -267,11 +277,12 @@ export function createOrganicFlatShape(pts, depth, mat, yPos) {
 // EAST / SOUTH-EAST OPEN EXPANSIVE ZONE: Organic Infinity Pool + Open Sunlit Lawn!
 groundGroup.add(createOrganicFlatShape([[21, -15], [41, -15], [42, -4], [40, 8], [41, 16], [23, 15], [20, 3]], 0.22, registerGroundMat(matWood.clone()), 0.0));
 export const poolWaterMesh = createOrganicFlatShape([[26, -12], [37, -11], [38, -2], [36, 6], [37, 12], [27, 11], [25, 1]], 0.14, registerGroundMat(matWater.clone()), 0.16);
+poolWaterMesh.userData.dynamic = true;
 groundGroup.add(poolWaterMesh);
 const firepitBase = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.4, 0.35, 28), matTravertine);
 firepitBase.position.set(33, 0.18, 28); groundGroup.add(firepitBase);
 export const fireCore = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.0, 0.55, 16), matWarmGlow);
-fireCore.position.set(33, 0.32, 28); groundGroup.add(fireCore);
+fireCore.position.set(33, 0.32, 28); fireCore.userData.dynamic = true; groundGroup.add(fireCore);
 
 // NORTH CHINESE POND + ZIG-ZAG NINE-TURN BRIDGE (九曲水桥) + TEA PAVILION
 groundGroup.add(createOrganicFlatShape([[-8, -24], [10, -22], [28, -23], [35, -31], [30, -40], [12, -40], [-4, -37], [-12, -30]], 0.16, registerGroundMat(matPondWater.clone()), 0.02));
@@ -385,6 +396,7 @@ for (let i = 0; i < 6; i++) {
   const k = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 6), new THREE.MeshStandardMaterial({ color: koiColors[i % koiColors.length], roughness: 0.3 }));
   k.scale.set(0.6, 0.45, 2.2);
   k.position.set(12, 0.17, -31);
+  k.userData.dynamic = true;
   groundGroup.add(k);
   koiFish.push({ mesh: k, cx: 8 + (i % 3) * 7, cz: -31 + (i % 2) * 3, rx: 3.2 + i * 0.4, rz: 2.1 + (i % 3) * 0.5, speed: 0.35 + i * 0.07, phase: i * 1.1 });
 }

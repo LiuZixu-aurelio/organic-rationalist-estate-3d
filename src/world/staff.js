@@ -1,46 +1,71 @@
 import * as THREE from 'three';
 import { scene, camera } from '../core/scene.js';
 import { state, planState, fpState } from '../core/state.js';
-import { groundGroup } from './courtyard.js';
-import { floorGroups } from './buildingHelpers.js';
+import { floorGroups, undergroundRoot } from './buildingHelpers.js';
 
 export const staffEntities = [];
 const staffLabelsLayer = document.getElementById('staff-labels-layer');
 
+// Shared geometries & materials across all 18 staff entities
+const _matSkin = new THREE.MeshStandardMaterial({ color: 0xf1c7a5, roughness: 0.65 });
+const _matPants = new THREE.MeshStandardMaterial({ color: 0x1f2530, roughness: 0.72 });
+const _matHair = new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.8 });
+const _clothCache = new Map();
+const _accentCache = new Map();
+const _ringMatCache = new Map();
+
+const _ringGeo = new THREE.RingGeometry(0.24, 0.34, 16);
+const _legGeo = new THREE.CylinderGeometry(0.068, 0.056, 0.76, 7);
+const _torsoGeo = new THREE.CylinderGeometry(0.20, 0.17, 0.62, 8);
+const _vestGeo = new THREE.BoxGeometry(0.30, 0.42, 0.24);
+const _armGeo = new THREE.CylinderGeometry(0.05, 0.044, 0.56, 7);
+const _headGeo = new THREE.SphereGeometry(0.16, 10, 8);
+const _hairGeo = new THREE.SphereGeometry(0.165, 10, 7, 0, Math.PI * 2, 0, Math.PI * 0.55);
+
+function getCached(cache, key, factory) {
+  let v = cache.get(key);
+  if (!v) {
+    v = factory();
+    cache.set(key, v);
+  }
+  return v;
+}
+
 function createStaffFigure(name, roleColor, accentColor, floorKey, waypoints, speed = 1.65) {
   const grp = new THREE.Group();
-  const matSkin = new THREE.MeshStandardMaterial({ color: 0xf1c7a5, roughness: 0.65 });
-  const matCloth = new THREE.MeshStandardMaterial({ color: roleColor, roughness: 0.58, metalness: 0.08 });
-  const matAccent = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.45, metalness: 0.15 });
-  const matPants = new THREE.MeshStandardMaterial({ color: 0x1f2530, roughness: 0.72 });
-  const matHair = new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.8 });
+  grp.userData.dynamic = true;
 
-  const ring = new THREE.Mesh(
-    new THREE.RingGeometry(0.24, 0.34, 18),
+  const matCloth = getCached(_clothCache, roleColor, () =>
+    new THREE.MeshStandardMaterial({ color: roleColor, roughness: 0.58, metalness: 0.08 })
+  );
+  const matAccent = getCached(_accentCache, accentColor, () =>
+    new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.45, metalness: 0.15 })
+  );
+  const matRing = getCached(_ringMatCache, accentColor, () =>
     new THREE.MeshBasicMaterial({ color: accentColor, side: THREE.DoubleSide, transparent: true, opacity: 0.55 })
   );
+
+  const ring = new THREE.Mesh(_ringGeo, matRing);
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = 0.02;
   grp.add(ring);
 
-  const legGeo = new THREE.CylinderGeometry(0.068, 0.056, 0.76, 8);
-  const legL = new THREE.Mesh(legGeo, matPants); legL.position.set(-0.11, 0.38, 0);
-  const legR = new THREE.Mesh(legGeo, matPants); legR.position.set(0.11, 0.38, 0);
+  const legL = new THREE.Mesh(_legGeo, _matPants); legL.position.set(-0.11, 0.38, 0);
+  const legR = new THREE.Mesh(_legGeo, _matPants); legR.position.set(0.11, 0.38, 0);
   grp.add(legL, legR);
 
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.17, 0.62, 10), matCloth);
+  const torso = new THREE.Mesh(_torsoGeo, matCloth);
   torso.position.y = 1.07; grp.add(torso);
-  const vest = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.42, 0.24), matAccent);
+  const vest = new THREE.Mesh(_vestGeo, matAccent);
   vest.position.set(0, 1.08, 0.06); grp.add(vest);
 
-  const armGeo = new THREE.CylinderGeometry(0.05, 0.044, 0.56, 8);
-  const armL = new THREE.Mesh(armGeo, matCloth); armL.position.set(-0.24, 1.06, 0);
-  const armR = new THREE.Mesh(armGeo, matCloth); armR.position.set(0.24, 1.06, 0);
+  const armL = new THREE.Mesh(_armGeo, matCloth); armL.position.set(-0.24, 1.06, 0);
+  const armR = new THREE.Mesh(_armGeo, matCloth); armR.position.set(0.24, 1.06, 0);
   grp.add(armL, armR);
 
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), matSkin);
+  const head = new THREE.Mesh(_headGeo, _matSkin);
   head.position.y = 1.56; grp.add(head);
-  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.165, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), matHair);
+  const hair = new THREE.Mesh(_hairGeo, _matHair);
   hair.position.y = 1.58; grp.add(hair);
 
   const baseLocalY = (floorKey === 'all') ? 0.08 : 0.45;
@@ -51,13 +76,15 @@ function createStaffFigure(name, roleColor, accentColor, floorKey, waypoints, sp
 
   const badge = document.createElement('div');
   badge.className = 'staff-pin';
-  badge.innerHTML = `<span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:#${accentColor.toString(16).padStart(6,'0')};margin-right:4px;vertical-align:middle;"></span>${name}`;
+  badge.style.display = 'none';
+  badge.innerHTML = `<span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:#${accentColor.toString(16).padStart(6, '0')};margin-right:4px;vertical-align:middle;"></span>${name}`;
   staffLabelsLayer.appendChild(badge);
 
   staffEntities.push({
     name, floorKey, grp, legL, legR, armL, armR, baseLocalY, badge,
+    badgeVisible: false,
     waypoints, segIdx: 0, segT: Math.random() * 0.5, pauseTimer: 0, speed,
-    phase: Math.random() * Math.PI * 2
+    phase: Math.random() * Math.PI * 2,
   });
 }
 
@@ -87,59 +114,102 @@ export const STAFF_ROSTER = [
   ['园艺师2', 0x1f5c3e, 0x4ade80, 'all', [[28, -10], [38, -2], [38, 22], [26, 20], [28, 2]], 1.4],
   ['机电工程师', 0x3f4e5a, 0xfacc15, 'B2', [[18, -32], [18, 24], [8, 2], [-18, 2], [-18, -22], [12, -22]], 1.5],
 ];
-STAFF_ROSTER.forEach(s => createStaffFigure(...s));
+STAFF_ROSTER.forEach((s) => createStaffFigure(...s));
+
+const _tmpVec = new THREE.Vector3();
+
+function hideBadge(st) {
+  if (st.badgeVisible) {
+    st.badge.style.display = 'none';
+    st.badgeVisible = false;
+  }
+}
 
 export function updateStaff(dt, t) {
-  const w = window.innerWidth, h = window.innerHeight, tmp = new THREE.Vector3();
+  const w = window.innerWidth;
+  const h = window.innerHeight;
   const active = state.activeFloor;
-  staffEntities.forEach(st => {
-    const floorMatch = (active === 'all') ? true : (st.floorKey === active);
-    const vis = state.showStaff && floorMatch && !(typeof planState !== 'undefined' && planState.active);
-    st.grp.visible = state.showStaff && floorMatch;
+  const maxDistSq = (active === 'all' ? 95 : 68) ** 2;
+  const showBadges = state.showStaff && state.showLabels && !planState.active;
+
+  for (let i = 0; i < staffEntities.length; i++) {
+    const st = staffEntities[i];
+    const isSub = st.floorKey === 'B1' || st.floorKey === 'B2';
+    const floorMatch = active === 'all'
+      ? (!isSub || undergroundRoot.visible)
+      : st.floorKey === active;
+    const grpVisible = state.showStaff && floorMatch;
+    st.grp.visible = grpVisible;
+
+    if (!grpVisible) {
+      hideBadge(st);
+      continue;
+    }
 
     const cur = st.waypoints[st.segIdx];
     const nxtIdx = (st.segIdx + 1) % st.waypoints.length;
     const nxt = st.waypoints[nxtIdx];
-    const dx = nxt[0] - cur[0], dz = nxt[1] - cur[1];
+    const dx = nxt[0] - cur[0];
+    const dz = nxt[1] - cur[1];
     const dist = Math.max(0.01, Math.hypot(dx, dz));
 
     if (st.pauseTimer > 0) {
       st.pauseTimer -= dt;
-      st.legL.rotation.x *= 0.85; st.legR.rotation.x *= 0.85;
-      st.armL.rotation.x *= 0.85; st.armR.rotation.x *= 0.85;
+      st.legL.rotation.x *= 0.85;
+      st.legR.rotation.x *= 0.85;
+      st.armL.rotation.x *= 0.85;
+      st.armR.rotation.x *= 0.85;
       st.grp.position.y = st.baseLocalY + Math.sin(t * 2.2 + st.phase) * 0.012;
     } else {
       st.segT += (st.speed * dt) / dist;
       if (st.segT >= 1.0) {
-        st.segT = 0; st.segIdx = nxtIdx;
+        st.segT = 0;
+        st.segIdx = nxtIdx;
         st.pauseTimer = 1.1 + (st.phase % 1.4);
       }
-      const px = cur[0] + dx * st.segT;
-      const pz = cur[1] + dz * st.segT;
-      st.grp.position.x = px; st.grp.position.z = pz;
+      st.grp.position.x = cur[0] + dx * st.segT;
+      st.grp.position.z = cur[1] + dz * st.segT;
       st.grp.rotation.y = Math.atan2(dx, dz);
       const swing = Math.sin(t * 7.5 * (st.speed / 1.4) + st.phase) * 0.52;
-      st.legL.rotation.x = swing; st.legR.rotation.x = -swing;
-      st.armL.rotation.x = -swing * 0.72; st.armR.rotation.x = swing * 0.72;
+      st.legL.rotation.x = swing;
+      st.legR.rotation.x = -swing;
+      st.armL.rotation.x = -swing * 0.72;
+      st.armR.rotation.x = swing * 0.72;
       st.grp.position.y = st.baseLocalY + Math.abs(Math.sin(t * 7.5 * (st.speed / 1.4) + st.phase)) * 0.04;
     }
 
-    if (!vis || !state.showLabels) { st.badge.style.opacity = '0'; return; }
-    st.grp.getWorldPosition(tmp);
-    tmp.y += 2.02;
-    const dCam = tmp.distanceTo(camera.position);
-    if (dCam > (active === 'all' ? 95 : 68)) { st.badge.style.opacity = '0'; return; }
-    tmp.project(camera);
-    if (tmp.z > 1) { st.badge.style.opacity = '0'; return; }
-    const sx = (tmp.x * 0.5 + 0.5) * w, sy = (-tmp.y * 0.5 + 0.5) * h;
-    st.badge.style.left = `${sx}px`;
-    st.badge.style.top = `${sy}px`;
-    st.badge.style.opacity = fpState.active ? '0.92' : '0.78';
-  });
+    if (!showBadges) {
+      hideBadge(st);
+      continue;
+    }
+
+    st.grp.getWorldPosition(_tmpVec);
+    _tmpVec.y += 2.02;
+    if (_tmpVec.distanceToSquared(camera.position) > maxDistSq) {
+      hideBadge(st);
+      continue;
+    }
+    _tmpVec.project(camera);
+    if (_tmpVec.z > 1 || _tmpVec.z < -1) {
+      hideBadge(st);
+      continue;
+    }
+    const sx = (_tmpVec.x * 0.5 + 0.5) * w;
+    const sy = (-_tmpVec.y * 0.5 + 0.5) * h;
+    if (sx < -100 || sx > w + 100 || sy < -50 || sy > h + 50) {
+      hideBadge(st);
+      continue;
+    }
+    if (!st.badgeVisible) {
+      st.badge.style.display = 'block';
+      st.badge.style.opacity = fpState.active ? '0.92' : '0.78';
+      st.badgeVisible = true;
+    }
+    st.badge.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+  }
 }
 
 document.getElementById('btn-toggle-staff').addEventListener('click', (e) => {
   state.showStaff = !state.showStaff;
   e.currentTarget.classList.toggle('opacity-45', !state.showStaff);
 });
-

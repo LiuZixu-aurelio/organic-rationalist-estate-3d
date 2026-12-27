@@ -1,4 +1,4 @@
-import { scene } from '../core/scene.js';
+import { scene, requestShadowUpdate } from '../core/scene.js';
 import { state, planState } from '../core/state.js';
 import { FLOOR_INFO } from '../data/floorMetadata.js';
 import { exteriorShellMeshes, matWarmGlow } from '../core/materials.js';
@@ -24,6 +24,7 @@ export function initHud() {
     state.shellCutaway = active; exteriorShellMeshes.forEach(m => { m.visible = !active; });
     const btn = document.getElementById('btn-shell-cutaway');
     btn.classList.toggle('bg-amber-400/30', active); btn.classList.toggle('border-amber-300', active);
+    requestShadowUpdate();
   }
 
   function renderInspector(floorKey) {
@@ -68,6 +69,7 @@ export function initHud() {
         orbit.goalRadius = 56; orbit.goalPhi = 0.65; orbit.goalTheta = 0.28;
       }
     }
+    requestShadowUpdate();
   }
 
   document.querySelectorAll('.floor-btn').forEach(btn => btn.addEventListener('click', () => selectFloor(btn.dataset.floor)));
@@ -130,6 +132,7 @@ export function initHud() {
       hemiLight.intensity = 0.25; matWarmGlow.emissiveIntensity = 1.85;
       nightPointLights.forEach(p => { p.light.intensity = p.base * 3.4; });
     }
+    requestShadowUpdate();
   }
   ['day', 'dusk', 'night'].forEach(m => {
     document.getElementById(`btn-light-${m}`).addEventListener('click', () => setLighting(m));
