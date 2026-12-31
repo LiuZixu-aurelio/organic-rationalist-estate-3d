@@ -25,6 +25,9 @@ const ENV_PALETTES = {
     sunDir: new THREE.Vector3(0.54, 0.72, 0.44).normalize(),
     sunTint: 0xfff3d6,
     sunGlow: 0.42,
+    cloudTint: 0xffffff,
+    cloudOpacity: 0.32,
+    starOpacity: 0.0,
   },
   dusk: {
     zenith: '#181e36',
@@ -43,6 +46,9 @@ const ENV_PALETTES = {
     sunDir: new THREE.Vector3(-0.80, 0.30, 0.50).normalize(),
     sunTint: 0xffa65c,
     sunGlow: 0.68,
+    cloudTint: 0xffc096,
+    cloudOpacity: 0.42,
+    starOpacity: 0.22,
   },
   night: {
     zenith: '#050a16',
@@ -61,6 +67,9 @@ const ENV_PALETTES = {
     sunDir: new THREE.Vector3(0.42, 0.75, -0.50).normalize(),
     sunTint: 0xb8d4ff,
     sunGlow: 0.26,
+    cloudTint: 0x2e415e,
+    cloudOpacity: 0.20,
+    starOpacity: 0.95,
   },
 };
 
@@ -80,6 +89,10 @@ function ensureSkyDome() {
       uSunDir: { value: p.sunDir.clone() },
       uSunTint: { value: new THREE.Color(p.sunTint) },
       uSunGlow: { value: p.sunGlow },
+      uCloudTint: { value: new THREE.Color(p.cloudTint) },
+      uCloudOpacity: { value: p.cloudOpacity },
+      uStarOpacity: { value: p.starOpacity },
+      uTime: { value: 0.0 },
     },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
@@ -96,7 +109,37 @@ function ensureSkyDome() {
       uniform vec3 uSunDir;
       uniform vec3 uSunTint;
       uniform float uSunGlow;
+      uniform vec3 uCloudTint;
+      uniform float uCloudOpacity;
+      uniform float uStarOpacity;
+      uniform float uTime;
       varying vec3 vDir;
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+
+      float noise2(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        float a = hash21(i);
+        float b = hash21(i + vec2(1.0, 0.0));
+        float c = hash21(i + vec2(0.0, 1.0));
+        float d = hash21(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+      }
+
+      float fbmClouds(vec2 uv) {
+        float v = 0.0;
+        v += 0.55 * noise2(uv);
+        v += 0.30 * noise2(uv * 2.15 + vec2(1.7, -0.9));
+        v += 0.15 * noise2(uv * 4.4 - vec2(0.6, 2.3));
+        return v;
+      }
+
       void main() {
         vec3 d = normalize(vDir);
         float h = d.y;
@@ -109,8 +152,31 @@ function ensureSkyDome() {
         } else {
           col = mix(uHorizonColor, uGroundColor, smoothstep(0.0, -0.35, h));
         }
+
+        // Solar / Lunar atmospheric scattering glow
         float sunDot = max(dot(d, normalize(uSunDir)), 0.0);
         col += uSunTint * (pow(sunDot, 16.0) * uSunGlow * 0.45 + pow(sunDot, 220.0) * uSunGlow * 1.15);
+
+        // Drifting high-altitude procedural clouds
+        if (h > 0.03 && uCloudOpacity > 0.01) {
+          vec2 cloudUv = (d.xz / (h + 0.18)) * 0.95 + vec2(uTime * 0.0085, uTime * 0.0032);
+          float cVal = fbmClouds(cloudUv);
+          float cloudMask = smoothstep(0.50, 0.78, cVal) * smoothstep(0.03, 0.22, h) * uCloudOpacity;
+          vec3 litCloud = mix(uCloudTint, uSunTint, pow(sunDot, 4.0) * 0.35);
+          col = mix(col, litCloud, clamp(cloudMask, 0.0, 0.85));
+        }
+
+        // Crisp twinkling starfield at dusk/night
+        if (h > 0.06 && uStarOpacity > 0.01) {
+          vec2 starGrid = floor(vec2(atan(d.z, d.x) * 42.0, asin(clamp(h, -1.0, 1.0)) * 58.0));
+          float rnd = hash21(starGrid);
+          if (rnd > 0.986) {
+            float twinkle = 0.65 + 0.35 * sin(uTime * 2.6 + rnd * 120.0);
+            float starAlpha = smoothstep(0.06, 0.32, h) * uStarOpacity * twinkle;
+            col += vec3(0.86, 0.92, 1.0) * starAlpha * 0.85;
+          }
+        }
+
         gl_FragColor = vec4(col, 1.0);
       }
     `,
@@ -124,10 +190,29 @@ function ensureSkyDome() {
   return _skyDome;
 }
 
-export function syncSkyDomeToCamera(camPos) {
-  if (_skyDome && camPos) {
-    _skyDome.position.copy(camPos);
+export function syncSkyDomeToCamera(camPos, t = 0) {
+  if (_skyDome) {
+    if (camPos) _skyDome.position.copy(camPos);
+    if (_skyDome.material && _skyDome.material.uniforms) {
+      _skyDome.material.uniforms.uTime.value = t;
+    }
   }
+}
+
+export function updateSkyDomeUniforms(params) {
+  const dome = ensureSkyDome();
+  if (!dome || !dome.material || !dome.material.uniforms) return;
+  const u = dome.material.uniforms;
+  if (params.topColor) u.uTopColor.value.copy(params.topColor);
+  if (params.midColor) u.uMidColor.value.copy(params.midColor);
+  if (params.horizonColor) u.uHorizonColor.value.copy(params.horizonColor);
+  if (params.groundColor) u.uGroundColor.value.copy(params.groundColor);
+  if (params.sunDir) u.uSunDir.value.copy(params.sunDir);
+  if (params.sunTint) u.uSunTint.value.copy(params.sunTint);
+  if (params.sunGlow !== undefined) u.uSunGlow.value = params.sunGlow;
+  if (params.cloudTint) u.uCloudTint.value.copy(params.cloudTint);
+  if (params.cloudOpacity !== undefined) u.uCloudOpacity.value = params.cloudOpacity;
+  if (params.starOpacity !== undefined) u.uStarOpacity.value = params.starOpacity;
 }
 
 function buildEquirectSkyTexture(mode) {
@@ -139,7 +224,6 @@ function buildEquirectSkyTexture(mode) {
   c.height = h;
   const ctx = c.getContext('2d');
 
-  // Vertical sky-to-horizon-to-ground gradient
   const grad = ctx.createLinearGradient(0, 0, 0, h);
   grad.addColorStop(0.0, p.zenith);
   grad.addColorStop(0.34, p.midSky);
@@ -150,7 +234,6 @@ function buildEquirectSkyTexture(mode) {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
-  // Soft architectural studio reflection bands around azimuth so glass catches crisp vertical/oblique sheen
   for (const bandU of [0.15, 0.48, 0.82]) {
     const bx = bandU * w;
     const bg = ctx.createRadialGradient(bx, h * 0.46, 4, bx, h * 0.46, 68);
@@ -160,7 +243,6 @@ function buildEquirectSkyTexture(mode) {
     ctx.fillRect(0, 0, w, h);
   }
 
-  // Sun / Moon specular disc
   const sx = p.sunU * w;
   const sy = p.sunV * h;
   const sg = ctx.createRadialGradient(sx, sy, 2, sx, sy, 34);
@@ -187,15 +269,10 @@ export function registerReflectiveMaterial(mat) {
   return mat;
 }
 
-/**
- * Build LDR Equirectangular PMREM reflection map (`_isLDR === true` in Three.js r128, avoiding RGBE overflow),
- * update atmospheric sky gradient dome, and assign reflections to glass, bronze, water, porcelain, and cars.
- */
 export function applyEnvironmentMap(mode = 'day') {
   _currentMode = mode;
   const p = ENV_PALETTES[mode] || ENV_PALETTES.day;
 
-  // Update procedural sky dome uniforms
   const dome = ensureSkyDome();
   if (dome && dome.material && dome.material.uniforms) {
     const u = dome.material.uniforms;
@@ -206,6 +283,9 @@ export function applyEnvironmentMap(mode = 'day') {
     u.uSunDir.value.copy(p.sunDir);
     u.uSunTint.value.setHex(p.sunTint);
     u.uSunGlow.value = p.sunGlow;
+    u.uCloudTint.value.setHex(p.cloudTint);
+    u.uCloudOpacity.value = p.cloudOpacity;
+    u.uStarOpacity.value = p.starOpacity;
   }
 
   if (!_pmremGenerator) {

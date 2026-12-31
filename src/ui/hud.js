@@ -1,10 +1,10 @@
-import { scene, requestShadowUpdate } from '../core/scene.js';
-import { applyEnvironmentMap } from '../core/environment.js';
-import { setPostProcessingMode } from '../core/postprocess.js';
+import { requestShadowUpdate } from '../core/scene.js';
+import { applyTimeOfDay, setWeatherMode } from '../core/weather.js';
+import { setAudioEnabled } from '../core/audio.js';
+import { exitFpPointerLock } from '../controls/orbitControls.js';
 import { state, planState, fpState } from '../core/state.js';
 import { FLOOR_INFO } from '../data/floorMetadata.js';
-import { exteriorShellMeshes, matWarmGlow, matCoveLight } from '../core/materials.js';
-import { hemiLight, sunLight, fillLight, nightPointLights, setSunDirectionOffset } from '../core/lighting.js';
+import { exteriorShellMeshes } from '../core/materials.js';
 import { floorGroups, floorBaseY, floorOrder } from '../world/buildingHelpers.js';
 import { orbit, CAM_PRESETS } from '../controls/orbitControls.js';
 import { renderPlanView } from './planView.js';
@@ -122,43 +122,53 @@ export function initHud({ onFpTeleport } = {}) {
   });
 
   function setLighting(mode) {
-    state.lighting = mode;
-    applyEnvironmentMap(mode);
-    setPostProcessingMode(mode);
+    const presetHour = mode === 'dusk' ? 18.25 : (mode === 'night' ? 22.4 : 11.5);
+    applyTimeOfDay(presetHour, { updateShadows: true });
     ['day', 'dusk', 'night'].forEach(m => {
-      const btn = document.getElementById(`btn-light-${m}`), mbtn = document.getElementById(`btn-m-${m}`);
-      if (btn) btn.classList.toggle('active', m === mode);
-      if (btn && m !== mode) btn.classList.add('text-gray-300');
+      const mbtn = document.getElementById(`btn-m-${m}`);
       if (mbtn) mbtn.className = m === mode ? 'flex-1 py-1 rounded-lg text-[11px] bg-amber-300 text-gray-900 font-medium' : 'flex-1 py-1 rounded-lg text-[11px] bg-white/10 text-gray-300';
     });
-    if (mode === 'day') {
-      scene.background.setHex(0xc8d8e8); scene.fog.color.setHex(0xc8d8e8); scene.fog.density = 0.00145;
-      sunLight.color.setHex(0xfff4e0); sunLight.intensity = 1.28; setSunDirectionOffset(68, 96, 58);
-      hemiLight.color.setHex(0xedf5ff); hemiLight.groundColor.setHex(0x5c5b50); hemiLight.intensity = 0.56;
-      fillLight.intensity = 0.30;
-      matWarmGlow.emissiveIntensity = 0.55; matCoveLight.emissiveIntensity = 0.72;
-      nightPointLights.forEach(p => { p.light.intensity = p.base; });
-    } else if (mode === 'dusk') {
-      scene.background.setHex(0x3a2a38); scene.fog.color.setHex(0x4b3540); scene.fog.density = 0.00185;
-      sunLight.color.setHex(0xff9654); sunLight.intensity = 1.12; setSunDirectionOffset(-82, 30, 50);
-      hemiLight.color.setHex(0xffc9a3); hemiLight.groundColor.setHex(0x362a2c); hemiLight.intensity = 0.36;
-      fillLight.intensity = 0.22;
-      matWarmGlow.emissiveIntensity = 1.25; matCoveLight.emissiveIntensity = 1.35;
-      nightPointLights.forEach(p => { p.light.intensity = p.base * 1.95; });
-    } else {
-      scene.background.setHex(0x0a1120); scene.fog.color.setHex(0x0c1528); scene.fog.density = 0.0021;
-      sunLight.color.setHex(0x88b0e6); sunLight.intensity = 0.32; setSunDirectionOffset(45, 78, -50);
-      hemiLight.color.setHex(0x3b5882); hemiLight.groundColor.setHex(0x161a24); hemiLight.intensity = 0.24;
-      fillLight.intensity = 0.14;
-      matWarmGlow.emissiveIntensity = 1.85; matCoveLight.emissiveIntensity = 1.95;
-      nightPointLights.forEach(p => { p.light.intensity = p.base * 3.1; });
-    }
-    requestShadowUpdate();
   }
   ['day', 'dusk', 'night'].forEach(m => {
-    document.getElementById(`btn-light-${m}`).addEventListener('click', () => setLighting(m));
-    document.getElementById(`btn-m-${m}`).addEventListener('click', () => setLighting(m));
+    document.getElementById(`btn-light-${m}`)?.addEventListener('click', () => setLighting(m));
+    document.getElementById(`btn-m-${m}`)?.addEventListener('click', () => setLighting(m));
   });
+
+  // 24H continuous solar time slider & auto-flow button
+  const sliderTime = document.getElementById('slider-time');
+  const btnAutoTime = document.getElementById('btn-auto-time');
+  if (sliderTime) {
+    sliderTime.addEventListener('input', (e) => {
+      applyTimeOfDay(Number(e.target.value), { updateShadows: true });
+    });
+  }
+  if (btnAutoTime) {
+    btnAutoTime.addEventListener('click', () => {
+      state.autoTimeFlow = !state.autoTimeFlow;
+      btnAutoTime.classList.toggle('bg-amber-400/30', state.autoTimeFlow);
+      btnAutoTime.classList.toggle('text-amber-100', state.autoTimeFlow);
+      btnAutoTime.classList.toggle('border-amber-300/60', state.autoTimeFlow);
+      btnAutoTime.textContent = state.autoTimeFlow ? '流逝中' : '流逝';
+    });
+  }
+
+  // Weather ambience buttons (Clear / Rain / Mist)
+  ['clear', 'rain', 'mist'].forEach((w) => {
+    document.getElementById(`btn-weather-${w}`)?.addEventListener('click', () => setWeatherMode(w));
+  });
+
+  // Spatial Audio toggle in FP HUD
+  const btnFpAudio = document.getElementById('btn-fp-audio');
+  if (btnFpAudio) {
+    btnFpAudio.addEventListener('click', () => {
+      setAudioEnabled(!state.audioEnabled);
+      btnFpAudio.textContent = state.audioEnabled ? '音效:开' : '音效:关';
+      btnFpAudio.classList.toggle('bg-emerald-500/20', state.audioEnabled);
+      btnFpAudio.classList.toggle('text-emerald-200', state.audioEnabled);
+      btnFpAudio.classList.toggle('bg-white/10', !state.audioEnabled);
+      btnFpAudio.classList.toggle('text-gray-400', !state.audioEnabled);
+    });
+  }
 
   document.getElementById('btn-toggle-labels').addEventListener('click', (e) => {
     state.showLabels = !state.showLabels;
@@ -223,13 +233,19 @@ export function initHud({ onFpTeleport } = {}) {
   tabRooms.addEventListener('click', () => setInspectorTab('rooms'));
   tabStaff.addEventListener('click', () => setInspectorTab('staff'));
 
-  document.getElementById('btn-toggle-inspector').addEventListener('click', () => { inspectorEl.classList.toggle('collapsed'); syncAllHudLabel(); });
+  document.getElementById('btn-toggle-inspector').addEventListener('click', () => {
+    const opening = inspectorEl.classList.contains('collapsed');
+    inspectorEl.classList.toggle('collapsed');
+    if (opening) exitFpPointerLock();
+    syncAllHudLabel();
+  });
 
   function toggleStaffPanel(forceOpen) {
     const isCollapsed = inspectorEl.classList.contains('collapsed');
     const isOnStaff = !panelStaffWrap.classList.contains('hidden');
     const shouldOpen = forceOpen !== undefined ? forceOpen : (isCollapsed || !isOnStaff);
     if (shouldOpen) {
+      exitFpPointerLock();
       setInspectorTab('staff');
       inspectorEl.classList.remove('collapsed');
     } else {
@@ -247,6 +263,7 @@ export function initHud({ onFpTeleport } = {}) {
     setGroundTransparency,
     setShellCutaway,
     setLighting,
+    setWeather: setWeatherMode,
     updateAutoRotateBtn,
     setInspectorTab,
     toggleStaffPanel,

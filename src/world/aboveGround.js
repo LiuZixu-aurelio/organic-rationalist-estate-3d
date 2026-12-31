@@ -562,6 +562,7 @@ addOrganicSlabRibbon(gRoof, 0.0, 0.42, matTravertine, {
   isWalkableRoof: true,
   addParapet: true,
 });
+addSpiralAtrium(gRoof, 2.85, false);
 const roofWoodPts = [[4, -8], [17, -7], [18, 5], [14, 10], [5, 9], [3.5, 1]];
 gRoof.add(createOrganicFlatShape(roofWoodPts, 0.16, matWood, 0.42));
 registerPolygonSurface({ parent: gRoof, points: roofWoodPts, lyTop: 0.58 });

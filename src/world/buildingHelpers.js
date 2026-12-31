@@ -569,52 +569,59 @@ export function addSpiralAtrium(parent, h, _includeStairs = true, offsetZ = 0) {
   const cz = -2.5 + offsetZ;
   const y0 = 0.4;
 
-  // Solid rear & side structural elevator core with panoramic glass front
+  // Solid rear & side structural elevator shaft with openable south landing portal!
   const backWall = new THREE.Mesh(new THREE.BoxGeometry(2.6, h, 0.22), matDarkBronze);
-  backWall.position.set(cx, y0 + h / 2, cz - 1.19);
+  backWall.position.set(cx, y0 + h / 2, cz - 1.22);
   parent.add(backWall);
 
-  [-1.19, 1.19].forEach((dx) => {
-    const sideGlass = new THREE.Mesh(new THREE.BoxGeometry(0.12, h - 0.16, 2.2), matGlass);
+  [-1.22, 1.22].forEach((dx) => {
+    const sideGlass = new THREE.Mesh(new THREE.BoxGeometry(0.10, h - 0.16, 2.34), matGlass);
     sideGlass.position.set(cx + dx, y0 + h / 2, cz);
     sideGlass.userData.noCollide = true;
     parent.add(sideGlass);
+
+    // Side wall collider proxy so player stays safely inside shaft walls
+    const sideCol = new THREE.Mesh(new THREE.BoxGeometry(0.22, h, 2.52), matDarkBronze);
+    sideCol.position.set(cx + dx, y0 + h / 2, cz);
+    sideCol.userData.colliderOnly = true;
+    parent.add(sideCol);
   });
 
   // 4 corner structural bronze H-columns
-  [[-1.24, -1.24], [1.24, -1.24], [-1.24, 1.24], [1.24, 1.24]].forEach(([dx, dz]) => {
+  [[-1.26, -1.26], [1.26, -1.26], [-1.26, 1.26], [1.26, 1.26]].forEach(([dx, dz]) => {
     const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, h, 0.16), matDarkBronze);
     post.position.set(cx + dx, y0 + h / 2, cz + dz);
     post.userData.noCollide = true;
     parent.add(post);
   });
 
-  // Panoramic elevator front sliding glass doors + champagne-bronze call panel
-  const elevFront = new THREE.Mesh(new THREE.BoxGeometry(2.2, h - 0.24, 0.10), matGlass);
-  elevFront.position.set(cx, y0 + h / 2 - 0.04, cz + 1.24);
-  elevFront.userData.noCollide = true;
-  parent.add(elevFront);
+  // Transom glass & bronze header above the 2.30m elevator landing doorway
+  const doorH = Math.min(2.32, h - 0.28);
+  const transomH = Math.max(0.14, h - doorH);
+  const transom = new THREE.Mesh(new THREE.BoxGeometry(2.36, transomH, 0.12), matDarkBronze);
+  transom.position.set(cx, y0 + doorH + transomH * 0.5, cz + 1.24);
+  transom.userData.noCollide = true;
+  parent.add(transom);
 
-  const centerSeam = new THREE.Mesh(new THREE.BoxGeometry(0.035, h - 0.24, 0.12), matChampagneBronze);
-  centerSeam.position.set(cx, y0 + h / 2 - 0.04, cz + 1.25);
-  centerSeam.userData.noCollide = true;
-  parent.add(centerSeam);
-
-  const header = new THREE.Mesh(new THREE.BoxGeometry(2.64, 0.24, 2.64), matDarkBronze);
-  header.position.set(cx, y0 + h - 0.12, cz);
+  const header = new THREE.Mesh(new THREE.BoxGeometry(2.68, 0.22, 2.68), matDarkBronze);
+  header.position.set(cx, y0 + h - 0.11, cz);
   header.userData.noCollide = true;
   parent.add(header);
 
-  const lantern = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.06, 0.06), matWarmGlow);
-  lantern.position.set(cx, y0 + 2.32, cz + 1.35);
+  // Illuminated hall arrival lantern + champagne-bronze exterior call button panel
+  const lantern = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.06, 0.07), matWarmGlow);
+  lantern.position.set(cx, y0 + doorH + 0.08, cz + 1.32);
   lantern.userData.noCollide = true;
   parent.add(lantern);
 
-  // Clean box collider covering the 2.6×2.6 elevator shaft so player cannot walk into shaft
-  const shaftCollider = new THREE.Mesh(new THREE.BoxGeometry(2.62, h, 2.62), matDarkBronze);
-  shaftCollider.position.set(cx, y0 + h / 2, cz);
-  shaftCollider.userData.colliderOnly = true;
-  parent.add(shaftCollider);
+  const callPlate = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.32, 0.04), matChampagneBronze);
+  callPlate.position.set(cx + 1.36, y0 + 1.22, cz + 1.28);
+  callPlate.userData.noCollide = true;
+  parent.add(callPlate);
+  const callBtn = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.05), matWarmGlow);
+  callBtn.position.set(cx + 1.36, y0 + 1.24, cz + 1.30);
+  callBtn.userData.noCollide = true;
+  parent.add(callBtn);
 }
 
 export function addBedSet(parent, x, z, rotY = 0, size = 'king', isNanny = false) {

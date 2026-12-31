@@ -41,6 +41,8 @@ import {
 } from './core/scene.js';
 import { syncSkyDomeToCamera } from './core/environment.js';
 import { focusShadowFrustum, updateDynamicInteriorLights } from './core/lighting.js';
+import { initWeather, updateWeatherAndTime } from './core/weather.js';
+import { updateSpatialAudio } from './core/audio.js';
 import { batchStaticGroup } from './core/optimizeScene.js';
 import { buildStaticColliders, getObstacleCount } from './core/collision.js';
 import { exteriorShellMeshes, updateWaterRipples } from './core/materials.js';
@@ -65,19 +67,35 @@ import {
 import { turntableGroup, cruisingCar, cruiseCurve } from './world/basement.js';
 import './world/aboveGround.js';
 import { buildInteriorDetails } from './world/interiorDetails.js';
+import {
+  elevState,
+  initElevator,
+  updateElevator,
+  isElevatorPanelOpen,
+  closeElevatorPanel,
+  handleElevatorNumberKey,
+} from './world/elevator.js';
 import { updateStaff } from './world/staff.js';
 import {
   initStaffInteraction,
   updateStaffInteraction,
-  tryInteractWithTargetedStaff,
   closeStaffDialog,
   isStaffDialogOpen,
   handleStaffDialogNumberKey,
 } from './world/staffInteraction.js';
 import {
+  initWorldInteractables,
+  updateWorldInteractables,
+  triggerPrimaryInteraction,
+  triggerSecondaryInteraction,
+  getWorldInteractionTarget,
+} from './world/interactables.js';
+import { initDriving } from './controls/driving.js';
+import {
   orbit,
   updateCameraImmediate,
   initOrbitControls,
+  exitFpPointerLock,
 } from './controls/orbitControls.js';
 import {
   teleportFpToFloor,
@@ -91,6 +109,7 @@ import { initLabels, updateLabels } from './ui/labels.js';
 import { setPlanMode, initPlanView } from './ui/planView.js';
 import { initHud } from './ui/hud.js';
 import { initStaffPanel } from './ui/staffPanel.js';
+import { initImmersionHud, updateImmersionHud, showToastBanner } from './ui/immersionHud.js';
 
 // Build fine interior furniture & architectural details
 buildInteriorDetails();
@@ -108,12 +127,42 @@ const batchSummary = { originalMeshes: 0, batchedMeshes: 0 };
 });
 requestShadowUpdate();
 
-// Initialize 3D labels, HUD controls, live 18-person staff manager, NPC interaction, 2D CAD & controls
+// Initialize 24H Weather, 8-Level Panoramic Elevator, Labels, HUD, Staff Manager, Driving & Interactions
+initWeather();
 initLabels();
 const hud = initHud({ onFpTeleport: teleportFpToFloor });
+initElevator({ syncFloorUi: hud.syncFloorUi, onArrivalToast: showToastBanner });
+initDriving();
 initStaffPanel({ selectFloor: hud.selectFloor, setLighting: hud.setLighting });
-initStaffInteraction({ setLighting: hud.setLighting, toggleStaffPanel: hud.toggleStaffPanel });
-initOrbitControls({ onAutoRotateChange: hud.updateAutoRotateBtn });
+initStaffInteraction({
+  setLighting: hud.setLighting,
+  setWeather: hud.setWeather,
+  toggleStaffPanel: hud.toggleStaffPanel,
+});
+initWorldInteractables();
+initImmersionHud({ onTouchInteract: triggerPrimaryInteraction });
+
+// Clicking the interaction prompt pill triggers unified primary interaction
+document.getElementById('fp-interact-prompt')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  triggerPrimaryInteraction();
+});
+
+const inspectorEl = document.getElementById('inspector-panel');
+initOrbitControls({
+  onAutoRotateChange: hud.updateAutoRotateBtn,
+  canPointerLock: () =>
+    !isStaffDialogOpen() &&
+    !isElevatorPanelOpen() &&
+    (!inspectorEl || inspectorEl.classList.contains('collapsed')),
+  onFpCanvasClick: () => {
+    if (isStaffDialogOpen() || isElevatorPanelOpen()) return;
+    // If already pointer-locked (or clicking directly while aimed at an interactive target), trigger E action!
+    if (fpState.pointerLocked && (getWorldInteractionTarget() || document.getElementById('fp-interact-prompt')?.classList.contains('hidden') === false)) {
+      triggerPrimaryInteraction();
+    }
+  },
+});
 initPlanView({ selectFloor: hud.selectFloor });
 initFirstPersonControls({
   selectFloor: hud.selectFloor,
@@ -162,6 +211,10 @@ window.addEventListener('keydown', (e) => {
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT')) return;
   fpState.keys[e.code] = true;
 
+  if (e.key === 'Alt' && fpState.active && fpState.pointerLocked) {
+    exitFpPointerLock();
+    return;
+  }
   if (e.key === 'Tab') {
     e.preventDefault();
     hud.toggleStaffPanel();
@@ -172,23 +225,37 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (e.key === 'Escape') {
+    if (isElevatorPanelOpen()) {
+      closeElevatorPanel();
+      return;
+    }
     if (isStaffDialogOpen()) {
       closeStaffDialog();
       return;
     }
-    if (fpState.active) {
+    if (fpState.active && !fpState.pointerLocked) {
       setFirstPersonMode(false);
       return;
     }
   }
   if (fpState.active && (e.key === 'e' || e.key === 'E')) {
     e.preventDefault();
-    tryInteractWithTargetedStaff();
+    triggerPrimaryInteraction();
+    return;
+  }
+  if (fpState.active && (e.key === 'f' || e.key === 'F')) {
+    e.preventDefault();
+    triggerSecondaryInteraction();
     return;
   }
   if (fpState.active && (e.key === 'c' || e.key === 'C')) {
     e.preventDefault();
     toggleFpCrouch();
+    return;
+  }
+  if (fpState.active && isElevatorPanelOpen() && e.key >= '1' && e.key <= '8') {
+    e.preventDefault();
+    handleElevatorNumberKey(Number(e.key));
     return;
   }
   if (fpState.active && isStaffDialogOpen() && e.key >= '1' && e.key <= '6') {
@@ -234,8 +301,10 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.key === ' ') {
     e.preventDefault();
-    orbit.autoRotate = !orbit.autoRotate;
-    hud.updateAutoRotateBtn();
+    if (!fpState.active) {
+      orbit.autoRotate = !orbit.autoRotate;
+      hud.updateAutoRotateBtn();
+    }
   }
   if (e.key === 'h' || e.key === 'H') {
     document.getElementById('btn-toggle-all-hud').click();
@@ -296,12 +365,26 @@ function applyFirstPersonVisibilityCulling() {
   const pz = fpState.pos.z;
   const fy = fpState.feetY;
 
+  // Riding the panoramic glass elevator: keep all floors near cabY visible so every level glides smoothly past!
+  if (fpState.inElevator) {
+    const cy = elevState.cabY;
+    groundGroup.visible = cy > -2.5;
+    rampGroup.visible = cy > -5.5 && cy < 4.5;
+    const showUg = cy < 2.2;
+    undergroundRoot.visible = showUg;
+    subGrid.visible = false;
+    for (let i = 0; i < floorOrder.length; i++) {
+      const k = floorOrder[i];
+      floorGroups[k].visible = Math.abs(floorBaseY[k] - cy) < 7.8;
+    }
+    return;
+  }
+
   const insideFootprint = Math.abs(px) < 20.6 && pz > -14.8 && pz < 11.8;
-  const nearStairwell = Math.hypot(px, pz + 1.5) < 7.8;
+  const nearStairwell = Math.hypot(px, pz + 1.5) < 8.5;
   const nearRamp = px < -14.5 && pz > 5.0 && pz < 42.0;
 
   if (fy < -5.8) {
-    // Deep underground B2: hide courtyard, ramp, and 1F–roof completely!
     groundGroup.visible = false;
     rampGroup.visible = false;
     undergroundRoot.visible = true;
@@ -313,38 +396,34 @@ function applyFirstPersonVisibilityCulling() {
   }
 
   if (fy < -1.5) {
-    // Underground B1 68-bay garage: only show B1, ramp, B2 near stair, 1F near stair/ramp
-    groundGroup.visible = nearRamp;
+    groundGroup.visible = nearRamp || Boolean(fpState.driving);
     rampGroup.visible = true;
     undergroundRoot.visible = true;
     subGrid.visible = false;
     floorGroups.B2.visible = nearStairwell;
     floorGroups.B1.visible = true;
-    floorGroups['1F'].visible = nearStairwell || nearRamp;
+    floorGroups['1F'].visible = nearStairwell || nearRamp || Boolean(fpState.driving);
     for (let i = 3; i < floorOrder.length; i++) floorGroups[floorOrder[i]].visible = false;
     return;
   }
 
-  // Above ground
   groundGroup.visible = true;
   if (!insideFootprint && fy < 2.8) {
-    // Walking outdoors in the 10,000㎡ courtyard: show full exterior silhouette, hide underground unless near ramp
     rampGroup.visible = true;
-    undergroundRoot.visible = nearRamp;
+    undergroundRoot.visible = nearRamp || Boolean(fpState.driving);
     subGrid.visible = false;
     floorGroups.B2.visible = false;
-    floorGroups.B1.visible = nearRamp;
+    floorGroups.B1.visible = nearRamp || Boolean(fpState.driving);
     for (let i = 2; i < floorOrder.length; i++) floorGroups[floorOrder[i]].visible = true;
     return;
   }
 
-  // Inside the 5-story villa (or roof terrace): render ONLY active floor ±1 for massive draw-call reduction!
   let curIdx = 2; // 1F
-  if (fy >= 18.0) curIdx = 7; // roof
-  else if (fy >= 14.3) curIdx = 6; // 5F
-  else if (fy >= 10.5) curIdx = 5; // 4F
-  else if (fy >= 6.7) curIdx = 4; // 3F
-  else if (fy >= 2.6) curIdx = 3; // 2F
+  if (fy >= 18.0) curIdx = 7;
+  else if (fy >= 14.3) curIdx = 6;
+  else if (fy >= 10.5) curIdx = 5;
+  else if (fy >= 6.7) curIdx = 4;
+  else if (fy >= 2.6) curIdx = 3;
 
   rampGroup.visible = curIdx <= 3;
   const showB1 = (curIdx === 2 && (nearStairwell || nearRamp));
@@ -354,7 +433,6 @@ function applyFirstPersonVisibilityCulling() {
   floorGroups.B1.visible = showB1;
 
   for (let i = 2; i < floorOrder.length; i++) {
-    // Always keep adjacent floors visible so stairwells & floor/ceiling slabs are 100% sealed
     floorGroups[floorOrder[i]].visible = Math.abs(i - curIdx) <= 1;
   }
 }
@@ -382,6 +460,7 @@ function animate() {
   const damp = 1 - Math.exp(-8 * dt);
   if (fpState.active) {
     updateFirstPerson(dt, t);
+    updateElevator(dt);
     applyFirstPersonVisibilityCulling();
     updateDynamicInteriorLights(true, fpState.pos.x, fpState.feetY, fpState.pos.z);
     focusShadowFrustum(fpState.pos.x, fpState.pos.z, 30);
@@ -394,6 +473,7 @@ function animate() {
       updateDynamicInteriorLights(false, 0, 0, 0);
       focusShadowFrustum(0, 0, 82, true);
     }
+    updateElevator(dt);
     if (orbit.autoRotate && !orbit.isDragging) orbit.goalTheta += dt * 0.18;
     orbit.theta += (orbit.goalTheta - orbit.theta) * damp;
     orbit.phi += (orbit.goalPhi - orbit.phi) * damp;
@@ -402,7 +482,7 @@ function animate() {
     updateCameraImmediate();
   }
 
-  // Exploded view damping (only touch transforms & shadows while actively moving)
+  // Exploded view damping
   if (Math.abs(state.goalExplode - state.explodeFactor) > 0.0005) {
     state.explodeFactor += (state.goalExplode - state.explodeFactor) * damp;
     if (Math.abs(state.goalExplode - state.explodeFactor) <= 0.0005) {
@@ -452,23 +532,24 @@ function animate() {
       kf.mesh.position.z = nz;
     }
     poolWaterMesh.position.y = 0.3 + Math.sin(t * 2.0) * 0.015;
-    fireCore.scale.setScalar(1 + Math.sin(t * 5.2) * 0.04);
+    if (state.fireLit) {
+      fireCore.scale.setScalar(1 + Math.sin(t * 5.2) * 0.04);
+    }
   }
 
-  // Flagship Car Modes: dynamic ring-road cruise, valet parked at 1F South Roundabout, or B1 garage charging bay
+  // Flagship Car Modes (skipped when player is actively driving or riding!)
   const showCar =
-    (groundGroup.visible || (undergroundRoot.visible && floorGroups.B1.visible)) &&
+    (groundGroup.visible || (undergroundRoot.visible && floorGroups.B1.visible) || Boolean(fpState.driving)) &&
     (state.activeFloor === 'all' || state.activeFloor === 'B1' || fpState.active);
   cruisingCar.visible = showCar;
-  if (showCar) {
+  if (showCar && !fpState.driving) {
     if (state.carMode === 'valet_front') {
-      // Valet waiting gracefully beside the South Arrival Water Roundabout facing Grand Entrance
       cruisingCar.position.set(3.2, 0.14, 21.8);
       cruisingCar.rotation.set(0, -0.35, 0);
     } else if (state.carMode === 'garage_parked') {
       cruisingCar.position.set(16.0, -3.78, -22.2);
       cruisingCar.rotation.set(0, Math.PI, 0);
-    } else {
+    } else if (state.carMode === 'cruise') {
       const cu = (t * 0.042) % 1.0;
       const cPos = cruiseCurve.getPointAt(cu);
       const cNext = cruiseCurve.getPointAt((cu + 0.005) % 1.0);
@@ -477,9 +558,13 @@ function animate() {
     }
   }
 
-  syncSkyDomeToCamera(camera.position);
+  updateWeatherAndTime(dt);
+  syncSkyDomeToCamera(camera.position, t);
   updateStaff(dt, t);
   updateStaffInteraction();
+  updateWorldInteractables(t);
+  updateImmersionHud(dt);
+  updateSpatialAudio(dt);
   renderMainScene();
   updateLabels();
 

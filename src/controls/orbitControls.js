@@ -40,11 +40,54 @@ export function updateCameraImmediate() {
   camera.lookAt(orbit.target);
 }
 
-export function initOrbitControls({ onAutoRotateChange } = {}) {
+export function requestFpPointerLock() {
+  if (typeof document === 'undefined' || !container || !container.requestPointerLock) return;
+  if (document.pointerLockElement === container) return;
+  try {
+    const res = container.requestPointerLock();
+    if (res && typeof res.catch === 'function') res.catch(() => {});
+  } catch {}
+}
+
+export function exitFpPointerLock() {
+  if (typeof document === 'undefined') return;
+  if (document.pointerLockElement && document.exitPointerLock) {
+    try { document.exitPointerLock(); } catch {}
+  }
+}
+
+export function initOrbitControls({ onAutoRotateChange, canPointerLock, onFpCanvasClick } = {}) {
   updateCameraImmediate();
 
+  if (typeof document !== 'undefined') {
+    document.addEventListener('pointerlockchange', () => {
+      fpState.pointerLocked = document.pointerLockElement === container;
+      if (fpState.pointerLocked) {
+        fpState.isLooking = false;
+      }
+      const hint = document.getElementById('fp-lock-hint');
+      if (hint) {
+        hint.classList.toggle('hidden', !fpState.active || fpState.pointerLocked);
+      }
+    });
+  }
+
+  let downX = 0;
+  let downY = 0;
+  let downTime = 0;
+
   container.addEventListener('pointerdown', (e) => {
+    downX = e.clientX;
+    downY = e.clientY;
+    downTime = performance.now();
+
     if (fpState.active) {
+      // Touch input uses smooth drag-look; desktop requests Pointer Lock when allowed
+      if (e.pointerType === 'mouse' && (!canPointerLock || canPointerLock())) {
+        if (!fpState.pointerLocked && e.button === 0) {
+          requestFpPointerLock();
+        }
+      }
       fpState.isLooking = true;
       fpState.lastX = e.clientX;
       fpState.lastY = e.clientY;
@@ -60,13 +103,20 @@ export function initOrbitControls({ onAutoRotateChange } = {}) {
 
   window.addEventListener('pointermove', (e) => {
     if (fpState.active) {
+      if (fpState.pointerLocked) {
+        const dx = Math.max(-140, Math.min(140, e.movementX || 0));
+        const dy = Math.max(-140, Math.min(140, e.movementY || 0));
+        fpState.yaw -= dx * 0.0024;
+        fpState.pitch = Math.max(-0.92, Math.min(0.92, fpState.pitch - dy * 0.0022));
+        return;
+      }
       if (!fpState.isLooking) return;
       const dx = e.clientX - fpState.lastX;
       const dy = e.clientY - fpState.lastY;
       fpState.lastX = e.clientX;
       fpState.lastY = e.clientY;
       fpState.yaw -= dx * 0.0045;
-      fpState.pitch = Math.max(-0.85, Math.min(0.85, fpState.pitch - dy * 0.0042));
+      fpState.pitch = Math.max(-0.92, Math.min(0.92, fpState.pitch - dy * 0.0042));
       return;
     }
     if (!orbit.isDragging) return;
@@ -87,7 +137,12 @@ export function initOrbitControls({ onAutoRotateChange } = {}) {
     }
   });
 
-  window.addEventListener('pointerup', () => {
+  window.addEventListener('pointerup', (e) => {
+    const moved = Math.hypot(e.clientX - downX, e.clientY - downY);
+    const elapsed = performance.now() - downTime;
+    if (fpState.active && moved < 6 && elapsed < 320 && e.button === 0 && onFpCanvasClick) {
+      onFpCanvasClick();
+    }
     orbit.isDragging = false;
     fpState.isLooking = false;
   });

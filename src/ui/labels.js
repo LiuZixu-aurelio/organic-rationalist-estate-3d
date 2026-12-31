@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { camera } from '../core/scene.js';
-import { state, planState } from '../core/state.js';
+import { state, planState, fpState } from '../core/state.js';
 import { ESTATE_LABELS, ROOM_LABELS } from '../data/labelsData.js';
 import { floorExplodeOffset } from '../world/buildingHelpers.js';
 
@@ -32,7 +32,8 @@ export function updateLabels() {
   const w = window.innerWidth;
   const h = window.innerHeight;
   const active = state.activeFloor;
-  const canShow = state.showLabels && !planState.active;
+  // Hide dense room tags in First-Person walkthrough so walls never have floating text bleeding through!
+  const canShow = state.showLabels && !planState.active && !fpState.active;
   const placed = [];
 
   for (let i = 0; i < ALL_LABELS.length; i++) {

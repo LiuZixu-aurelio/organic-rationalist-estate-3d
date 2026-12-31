@@ -55,6 +55,8 @@ export async function load(url, context, nextLoad) {
         import * as THREE from 'three';
         export const container = {};
         export const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0xc8d8e8);
+        scene.fog = new THREE.FogExp2(0xc8d8e8, 0.00145);
         export const camera = new THREE.PerspectiveCamera(42, 16/9, 0.3, 620);
         export const renderer = { shadowMap: { enabled: true } };
         export const gpuInfo = { renderer: 'NodeHeadless', vendor: 'Node', isSoftware: false };
@@ -75,6 +77,7 @@ export async function load(url, context, nextLoad) {
         export function registerReflectiveMaterial(m) { return m; }
         export function applyEnvironmentMap() {}
         export function syncSkyDomeToCamera() {}
+        export function updateSkyDomeUniforms() {}
       \`,
     };
   }
@@ -457,6 +460,83 @@ applyEstateMode('daily');
 const dailySum = getStaffSummary();
 assert(dailySum.active === 18 && !banquetGalaGroup.visible && state.carMode === 'cruise', 'Daily mode restores all 18 staff, hides gala set & resumes cruise');
 assert(resolveRoomLabel('1F', 10.0, 5.4) === '下沉圆形客厅', 'Room resolver accurately identifies 1F Sunken Living Room');
+
+// =========================================================================
+// PART 5: IMMERSION SYSTEMS (PANORAMIC ELEVATOR, SUPERCAR, SEATING, 24H/RAIN)
+// =========================================================================
+console.log('\n=== IMMERSION SYSTEMS TESTS (ELEVATOR, DRIVING, SEATS, WEATHER) ===');
+const {
+  ELEV_WORLD_X,
+  ELEV_WORLD_Z,
+  elevState,
+  initElevator,
+  callElevatorToFloor,
+  sendElevatorTo,
+  updateElevator,
+  isPlayerInsideElevatorCab,
+  constrainPlayerForElevator,
+} = await import('../src/world/elevator.js');
+const { enterVehicle, updateDriving, exitVehicle } = await import('../src/controls/driving.js');
+const { SEATING_SPOTS, enterSeat, exitSeat, toggleCinemaPlayback, togglePianoPlayback, toggleEstateFirepits } = await import('../src/world/interactables.js');
+const { initWeather, applyTimeOfDay, setWeatherMode, updateWeatherAndTime } = await import('../src/core/weather.js');
+const { groundMaterials } = await import('../src/world/courtyard.js');
+
+// 1) Panoramic Elevator shaft barrier & full 1F -> Roof ride
+initElevator();
+// While door closed, attempting to walk into shaft is blocked safely
+fpState.inElevator = false;
+const testShaft = { x: ELEV_WORLD_X, z: ELEV_WORLD_Z + 0.5, feetY: 0.44, velY: 0 };
+constrainPlayerForElevator(testShaft);
+assert(testShaft.z >= ELEV_WORLD_Z + 1.48, `Closed elevator door blocks entry safely (z=${testShaft.z.toFixed(2)})`);
+
+// Call elevator on 1F, open doors, step inside, ride to Roof!
+callElevatorToFloor('1F');
+for (let i = 0; i < 40; i++) updateElevator(0.05);
+assert(elevState.doorOpen > 0.95, `Elevator doors opened on 1F (doorOpen=${elevState.doorOpen.toFixed(2)})`);
+fpState.active = true;
+fpState.pos.set(ELEV_WORLD_X, 0.44 + 1.66, ELEV_WORLD_Z);
+fpState.feetY = 0.44;
+updateElevator(0.05);
+assert(isPlayerInsideElevatorCab() && fpState.inElevator, 'Player walked smoothly inside glass elevator cab');
+sendElevatorTo('roof');
+for (let i = 0; i < 220; i++) updateElevator(0.05);
+assert(elevState.currentFloor === 'roof' && fpState.feetY > 20.0, `Panoramic elevator carried player 1F -> Roof (floor=${elevState.currentFloor}, feetY=${fpState.feetY.toFixed(2)})`);
+fpState.inElevator = false;
+
+// 2) Supercar self-driving & exit
+fpState.pos.set(3.2, 1.8, 22.0);
+fpState.feetY = 0.14;
+enterVehicle('driver');
+assert(Boolean(fpState.driving) && state.carMode === 'player_driven', 'Entered flagship supercar driver seat');
+const startCarZ = fpState.driving.z;
+fpState.keys.KeyW = true;
+for (let i = 0; i < 30; i++) updateDriving(0.05);
+fpState.keys.KeyW = false;
+assert(fpState.driving.speed > 4.0 && Math.hypot(fpState.driving.x - 3.2, fpState.driving.z - startCarZ) > 2.0, `Supercar accelerates smoothly (speed=${fpState.driving.speed.toFixed(1)} m/s)`);
+exitVehicle();
+assert(fpState.driving === null, 'Exited supercar cleanly back onto ground');
+
+// 3) Sit & Relax + Appliances
+enterSeat(SEATING_SPOTS[0]);
+assert(fpState.seated && fpState.seated.id === 'seat_1f_sofa', 'Player seated on 1F Sunken Circular Sofa');
+exitSeat();
+assert(fpState.seated === null, 'Player stood up cleanly');
+toggleCinemaPlayback();
+togglePianoPlayback();
+toggleEstateFirepits();
+assert(state.cinemaPlaying && state.pianoPlaying && !state.fireLit, 'Cinema, Piano & Firepit interactive toggles work');
+
+// 4) 24H Continuous Solar Time & Rain/Mist Weather + Wet Surfaces
+initWeather();
+applyTimeOfDay(22.5, { updateShadows: false });
+assert(state.lighting === 'night', '24H time 22:30 switches atmosphere seamlessly to night');
+applyTimeOfDay(11.5, { updateShadows: false });
+const dryRough = groundMaterials[0].roughness;
+setWeatherMode('rain');
+updateWeatherAndTime(0.05);
+assert(state.weather === 'rain' && groundMaterials[0].roughness < dryRough, `Rain mode activates wet ground reflections (roughness ${dryRough.toFixed(2)} -> ${groundMaterials[0].roughness.toFixed(2)})`);
+setWeatherMode('clear');
+assert(state.weather === 'clear' && Math.abs(groundMaterials[0].roughness - dryRough) < 0.01, 'Clear weather restores dry ground roughness');
 
 console.log(`\n=== VERIFICATION COMPLETE: ${failures === 0 ? 'ALL PASSED' : failures + ' FAILED'} ===`);
 process.exit(failures === 0 ? 0 : 1);

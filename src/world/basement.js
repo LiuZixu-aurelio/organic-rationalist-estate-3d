@@ -238,4 +238,6 @@ export const cruiseCurve = new THREE.CatmullRomCurve3([
   new THREE.Vector3(-14.0, -3.8, -30), new THREE.Vector3(-28.0, -3.8, -8),
   new THREE.Vector3(-28.5, -3.75, 22)
 ], false);
+cruisingCar.position.set(3.2, 0.14, 24.5);
+cruisingCar.lookAt(3.2, 0.14, 32.0);
 scene.add(cruisingCar);

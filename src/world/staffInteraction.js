@@ -17,9 +17,11 @@ import {
   sayStaffLine,
 } from './staff.js';
 import { setBanquetGalaReady } from './interiorDetails.js';
+import { exitFpPointerLock } from '../controls/orbitControls.js';
 
 let _hooks = {
   setLighting: () => {},
+  setWeather: () => {},
   toggleStaffPanel: () => {},
 };
 
@@ -73,6 +75,16 @@ function buildRoleActions(st) {
         const nextMode = state.estateMode === 'banquet' ? 'daily' : 'banquet';
         applyEstateMode(nextMode, { setLighting: _hooks.setLighting });
         sayStaffLine(st, nextMode === 'banquet' ? '迎宾家宴已启动：门厅列队、晚宴摆台与正门备车已就绪！' : '已切换回日常运营模式。', 4.4);
+        renderDialog(st);
+      },
+    });
+    const nextWeather = state.weather === 'clear' ? 'rain' : (state.weather === 'rain' ? 'mist' : 'clear');
+    const weatherNames = { clear: '澄澈晴空', rain: '江南烟雨', mist: '竹林晨雾' };
+    actions.push({
+      label: `切换天气意境 → ${weatherNames[nextWeather]}`,
+      run: () => {
+        _hooks.setWeather(nextWeather);
+        sayStaffLine(st, `已切换为${weatherNames[nextWeather]}意境，请您感受院落氛围。`, 3.6);
         renderDialog(st);
       },
     });
@@ -252,6 +264,7 @@ function renderDialog(st) {
 
 export function openStaffDialog(st) {
   if (!st) return;
+  exitFpPointerLock();
   _activeDialogStaff = st;
   if (promptEl) promptEl.classList.add('hidden');
   renderDialog(st);
@@ -363,29 +376,4 @@ export function initStaffInteraction(hooks = {}) {
   if (typeof document === 'undefined') return;
   promptEl = document.getElementById('fp-interact-prompt');
   dialogEl = document.getElementById('staff-dialog-card');
-
-  // Allow clicking directly on the prompt pill to open dialog
-  if (promptEl) {
-    promptEl.addEventListener('click', (e) => {
-      e.stopPropagation();
-      tryInteractWithTargetedStaff();
-    });
-  }
-
-  // Click on canvas without dragging when targeting an NPC in FP opens dialog
-  const canvasWrap = document.getElementById('canvas-container');
-  if (canvasWrap) {
-    let downX = 0;
-    let downY = 0;
-    canvasWrap.addEventListener('mousedown', (e) => {
-      downX = e.clientX;
-      downY = e.clientY;
-    });
-    canvasWrap.addEventListener('mouseup', (e) => {
-      if (!fpState.active || _activeDialogStaff || !_targetedStaff) return;
-      if (Math.hypot(e.clientX - downX, e.clientY - downY) < 6) {
-        openStaffDialog(_targetedStaff);
-      }
-    });
-  }
 }
