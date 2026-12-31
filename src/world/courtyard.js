@@ -436,18 +436,39 @@ const mapleMat = registerGroundMat(new THREE.MeshStandardMaterial({ color: 0x9e4
 const trunkMat = registerGroundMat(new THREE.MeshStandardMaterial({ color: 0x524136, roughness: 0.9 }));
 function addTree(x, z, scale = 1, type = 'canopy') {
   const g = new THREE.Group();
-  const trunkH = 2.4 * scale;
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16 * scale, 0.26 * scale, trunkH, 7), trunkMat);
+  const trunkH = 2.5 * scale;
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.15 * scale, 0.27 * scale, trunkH, 7), trunkMat);
   trunk.position.y = trunkH / 2; trunk.castShadow = true; g.add(trunk);
   if (type === 'cypress') {
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(1.15 * scale, 6.2 * scale, 8), foliageMat1);
-    cone.position.y = trunkH + 2.4 * scale; cone.castShadow = true; cone.userData.noCollide = true; g.add(cone);
+    const cBot = new THREE.Mesh(new THREE.ConeGeometry(1.18 * scale, 4.4 * scale, 9), foliageMat1);
+    cBot.position.y = trunkH + 1.5 * scale; cBot.castShadow = true; cBot.userData.noCollide = true; g.add(cBot);
+    const cTop = new THREE.Mesh(new THREE.ConeGeometry(0.82 * scale, 3.8 * scale, 9), foliageMat2);
+    cTop.position.y = trunkH + 3.4 * scale; cTop.castShadow = true; cTop.userData.noCollide = true; g.add(cTop);
   } else {
-    const mat = type === 'maple' ? mapleMat : (Math.random() > 0.5 ? foliageMat1 : foliageMat2);
-    const c1 = new THREE.Mesh(new THREE.DodecahedronGeometry(2.0 * scale, 1), mat);
-    c1.scale.set(1.2, 0.72, 1.15); c1.position.set(0, trunkH + 1.1 * scale, 0); c1.castShadow = true; c1.userData.noCollide = true; g.add(c1);
-    const c2 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.4 * scale, 1), mat);
-    c2.scale.set(1.1, 0.7, 1.0); c2.position.set(0.9 * scale, trunkH + 1.6 * scale, 0.5 * scale); c2.castShadow = true; c2.userData.noCollide = true; g.add(c2);
+    // Organic angled limb forks
+    [-0.45, 0.45].forEach((dir, idx) => {
+      const limb = new THREE.Mesh(new THREE.CylinderGeometry(0.06 * scale, 0.10 * scale, 1.35 * scale, 5), trunkMat);
+      limb.position.set(dir * 0.48 * scale, trunkH + 0.35 * scale, (idx === 0 ? 0.25 : -0.25) * scale);
+      limb.rotation.z = -dir * 0.55;
+      limb.userData.noCollide = true;
+      g.add(limb);
+    });
+    const isMaple = type === 'maple';
+    const primaryMat = isMaple ? mapleMat : ((Math.abs(Math.round(x + z)) % 2 === 0) ? foliageMat1 : foliageMat2);
+    const accentMat = isMaple ? mapleMat : (primaryMat === foliageMat1 ? foliageMat2 : foliageMat1);
+    [
+      [0.0, 1.15, 0.0, 1.95, 1.22, 0.72, 1.18, primaryMat],
+      [1.05, 1.65, 0.55, 1.42, 1.15, 0.70, 1.05, accentMat],
+      [-0.95, 1.45, -0.50, 1.48, 1.12, 0.68, 1.12, primaryMat],
+      [0.15, 2.15, -0.35, 1.22, 1.08, 0.66, 1.02, accentMat],
+    ].forEach(([cx, cy, cz, r, sx, sy, sz, mat]) => {
+      const cluster = new THREE.Mesh(new THREE.DodecahedronGeometry(r * scale, 1), mat);
+      cluster.scale.set(sx, sy, sz);
+      cluster.position.set(cx * scale, trunkH + cy * scale, cz * scale);
+      cluster.castShadow = true;
+      cluster.userData.noCollide = true;
+      g.add(cluster);
+    });
   }
   g.position.set(x, 0, z); groundGroup.add(g);
 }
@@ -459,6 +480,20 @@ function addTree(x, z, scale = 1, type = 'canopy') {
   [-41, -26, 1.2, 'cypress'], [-41, -14, 1.2, 'cypress'], [-41, 14, 1.25, 'canopy'],
   [-41, 28, 1.3, 'canopy'], [-38, 40, 1.3, 'canopy'], [24, 40, 1.1, 'cypress']
 ].forEach(([tx, tz, ts, tt]) => addTree(tx, tz, ts, tt));
+
+// Pavilion Tea Tables, Stone Stools & Hanging Warm Lanterns (North Pond Pavilion + NW Bamboo Pavilion)
+[[24, -32, 0.35, 3.15], [-34, -27, 0.28, 2.95]].forEach(([px, pz, py, lanternY]) => {
+  const tbl = new THREE.Mesh(new THREE.CylinderGeometry(0.82, 0.72, 0.72, 16), matTravertine);
+  tbl.position.set(px, py + 0.36, pz); groundGroup.add(tbl);
+  for (let s = 0; s < 4; s++) {
+    const a = (s / 4) * Math.PI * 2 + 0.4;
+    const st = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.22, 0.44, 10), matWood);
+    st.position.set(px + Math.cos(a) * 1.35, py + 0.22, pz + Math.sin(a) * 1.35);
+    st.userData.noCollide = true; groundGroup.add(st);
+  }
+  const lantern = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.38, 12), matWarmGlow);
+  lantern.position.set(px, lanternY, pz); lantern.userData.noCollide = true; groundGroup.add(lantern);
+});
 
 // --- ARCHITECTURAL LANDSCAPE MICRO-DETAILS ---
 const bollardPostMat = registerGroundMat(new THREE.MeshStandardMaterial({ color: 0x262422, roughness: 0.35, metalness: 0.72 }));
@@ -514,9 +549,10 @@ const flowerMat = registerGroundMat(new THREE.MeshStandardMaterial({ color: 0xf4
   }
 });
 export const koiFish = [];
-const koiColors = [0xff6b35, 0xfef3c7, 0xef4444, 0xf59e0b, 0xffffff];
+const koiMats = [0xff6b35, 0xfef3c7, 0xef4444].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.3 }));
+const koiGeo = new THREE.SphereGeometry(0.24, 8, 6);
 for (let i = 0; i < 6; i++) {
-  const k = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 6), new THREE.MeshStandardMaterial({ color: koiColors[i % koiColors.length], roughness: 0.3 }));
+  const k = new THREE.Mesh(koiGeo, koiMats[i % koiMats.length]);
   k.scale.set(0.6, 0.45, 2.2);
   k.position.set(12, 0.17, -31);
   k.userData.dynamic = true;

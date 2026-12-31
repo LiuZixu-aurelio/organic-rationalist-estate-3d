@@ -167,13 +167,15 @@ export function batchStaticGroup(rootGroup, excludeSet = new Set()) {
 
     if (node.isMesh && node.geometry && node.material && !Array.isArray(node.material)) {
       const mat = node.material;
-      const key = `${mat.uuid}|${node.castShadow ? 1 : 0}|${node.receiveShadow ? 1 : 0}`;
+      // Coalesce receiveShadow on opaque lit materials so identical materials merge into a single VBO draw call
+      const effReceiveShadow = (!mat.transparent && !mat.isMeshBasicMaterial) ? true : Boolean(node.receiveShadow);
+      const key = `${mat.uuid}|${node.castShadow ? 1 : 0}|${effReceiveShadow ? 1 : 0}`;
       let bucket = meshBuckets.get(key);
       if (!bucket) {
         bucket = {
           material: mat,
           castShadow: node.castShadow,
-          receiveShadow: node.receiveShadow,
+          receiveShadow: effReceiveShadow,
           needUv: Boolean(mat.map || mat.bumpMap || mat.normalMap || mat.roughnessMap || mat.aoMap),
           useWorldUv: Boolean(mat.userData && mat.userData.worldUV),
           geometries: [],

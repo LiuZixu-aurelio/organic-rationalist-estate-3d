@@ -14,6 +14,10 @@ import {
   matUndergroundWall,
   matWarmGlow,
   matWater,
+  matCinemaFloor,
+  matKtvFloor,
+  matWineWood,
+  matScreenGlow,
 } from '../core/materials.js';
 import {
   createFloorGroup,
@@ -88,23 +92,22 @@ courtMark.position.set(-31, 0.47, -10);
 courtMark.userData.noCollide = true;
 gB2.add(courtMark);
 
-addRoomFloor(gB2, -6, 26, 20, 24, new THREE.MeshStandardMaterial({ color: 0x2b1f2f, roughness: 0.90 }));
-addRoomFloor(gB2, 10, 26, 12, 24, new THREE.MeshStandardMaterial({ color: 0x272038, roughness: 0.84 }));
+addRoomFloor(gB2, -6, 26, 20, 24, matCinemaFloor);
+addRoomFloor(gB2, 10, 26, 12, 24, matKtvFloor);
 addWallWithDoors(gB2, 4, 14, 4, 38, 3.8, [], matCurvedWoodWall, 0.28);
 addWallWithDoors(gB2, -16, 14, 16, 14, 3.8, [
   { pos: 10, width: 2.0, swingDir: [0, -1], type: 'double' },
   { pos: 26, width: 1.8, swingDir: [0, -1], type: 'double' }
 ], matCurvedWoodWall, 0.32);
-const megaScreen = new THREE.Mesh(new THREE.BoxGeometry(11.5, 3.3, 0.2), new THREE.MeshStandardMaterial({ color: 0x60a5fa, emissive: 0x2563eb, emissiveIntensity: 0.5 }));
+const megaScreen = new THREE.Mesh(new THREE.BoxGeometry(11.5, 3.3, 0.2), matScreenGlow);
 megaScreen.position.set(-6, 2.2, 37.5); gB2.add(megaScreen);
 
 addRoomFloor(gB2, 0, -26, 32, 28, matBedroomWood);
 addWallWithDoors(gB2, -16, -12, 16, -12, 3.8, [
   { pos: 16, width: 2.2, swingDir: [0, -1], type: 'double' }
 ], matCurvedWoodWall, 0.32);
-const wineMat = new THREE.MeshStandardMaterial({ color: 0x5c2c24, roughness: 0.48, envMapIntensity: 0.65 });
 for (let i = 0; i < 6; i++) {
-  const rack = new THREE.Mesh(new THREE.BoxGeometry(0.5, 3.2, 9.5), wineMat); rack.position.set(-12 + i * 4.8, 2.0, -32); gB2.add(rack);
+  const rack = new THREE.Mesh(new THREE.BoxGeometry(0.5, 3.2, 9.5), matWineWood); rack.position.set(-12 + i * 4.8, 2.0, -32); gB2.add(rack);
 }
 const diyBench = new THREE.Mesh(new THREE.BoxGeometry(10, 0.9, 2.2), matDarkBronze); diyBench.position.set(0, 0.9, -18); gB2.add(diyBench);
 

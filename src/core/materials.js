@@ -22,6 +22,7 @@ function finalizeTexture(canvas, rx = 1, ry = 1) {
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(rx, ry);
   tex.anisotropy = 8;
+  tex.encoding = THREE.sRGBEncoding;
   return tex;
 }
 
@@ -346,6 +347,118 @@ export function create68BayGarageTexture() {
 
   const tex = new THREE.CanvasTexture(c);
   tex.anisotropy = 8;
+  tex.encoding = THREE.sRGBEncoding;
+  return tex;
+}
+
+export function createFabricTexture(baseHex = '#d8d0c3', weaveHex = 'rgba(85,74,62,0.14)', rx = 1 / 1.2, ry = 1 / 1.2, seed = 4321) {
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  const rnd = makeRng(seed);
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, size, size);
+
+  ctx.strokeStyle = weaveHex;
+  ctx.lineWidth = 1;
+  for (let i = 0; i < size; i += 4) {
+    ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, size); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(size, i); ctx.stroke();
+  }
+  for (let i = 0; i < 2200; i++) {
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(40,32,24,0.05)';
+    ctx.fillRect(rnd() * size, rnd() * size, 2, 2);
+  }
+  return finalizeTexture(c, rx, ry);
+}
+
+export function createMarbleTexture(baseHex = '#f3f0ea', veinHex = 'rgba(128,120,112,0.22)', rx = 1 / 2.0, ry = 1 / 2.0, seed = 8821) {
+  const size = 512;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  const rnd = makeRng(seed);
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, size, size);
+
+  // Soft cloudy mineral undertones
+  for (let i = 0; i < 36; i++) {
+    const x = rnd() * size, y = rnd() * size, r = 36 + rnd() * 72;
+    const g = ctx.createRadialGradient(x, y, 4, x, y, r);
+    g.addColorStop(0, i % 2 === 0 ? 'rgba(195,186,174,0.12)' : 'rgba(255,255,255,0.14)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  }
+  // Organic diagonal Calacatta veins
+  for (let v = 0; v < 22; v++) {
+    let x = rnd() * size;
+    let y = rnd() * size;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    for (let s = 0; s < 16; s++) {
+      x += 18 + rnd() * 14;
+      y += (rnd() - 0.35) * 26;
+      ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = v % 3 === 0 ? 'rgba(176,148,108,0.18)' : veinHex;
+    ctx.lineWidth = 0.8 + rnd() * 2.4;
+    ctx.stroke();
+  }
+  return finalizeTexture(c, rx, ry);
+}
+
+function createArtCanvasTexture(variant = 0) {
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  const palettes = [
+    ['#efe9df', '#c69a6b', '#304352', '#d8b57c'],
+    ['#1f242c', '#d8b57c', '#7c4e38', '#e8dfd2'],
+    ['#e7e4dc', '#4b6b58', '#9e6042', '#263038'],
+  ];
+  const pal = palettes[variant % palettes.length];
+  ctx.fillStyle = pal[0];
+  ctx.fillRect(0, 0, size, size);
+
+  // Geometric organic rationalist art composition
+  ctx.fillStyle = pal[1];
+  ctx.beginPath();
+  ctx.arc(size * (0.38 + variant * 0.12), size * 0.45, 72, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = pal[2];
+  ctx.fillRect(size * 0.18, size * (0.58 - variant * 0.08), size * 0.64, size * 0.24);
+
+  ctx.strokeStyle = pal[3];
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.arc(size * 0.56, size * 0.52, 54, 0.2, Math.PI * 1.45);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.encoding = THREE.sRGBEncoding;
+  return tex;
+}
+
+function createContactAoTexture() {
+  const size = 128;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(size / 2, size / 2, size * 0.12, size / 2, size / 2, size * 0.5);
+  g.addColorStop(0.0, 'rgba(10, 12, 16, 0.42)');
+  g.addColorStop(0.62, 'rgba(10, 12, 16, 0.20)');
+  g.addColorStop(1.0, 'rgba(10, 12, 16, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(c);
   return tex;
 }
 
@@ -445,21 +558,29 @@ export const matGlass = registerReflectiveMaterial(
   new THREE.MeshStandardMaterial({
     color: 0x9ec8de,
     transparent: true,
-    opacity: 0.44,
+    opacity: 0.42,
     roughness: 0.05,
-    metalness: 0.26,
-    envMapIntensity: 1.35,
+    metalness: 0.24,
+    envMapIntensity: 1.25,
     depthWrite: false,
     side: THREE.DoubleSide,
   })
 );
 
 export const matWarmGlow = new THREE.MeshStandardMaterial({
-  color: 0xffe4b8,
-  emissive: 0xffb85c,
-  emissiveIntensity: 0.48,
+  color: 0xffe6bd,
+  emissive: 0xffb960,
+  emissiveIntensity: 0.55,
   roughness: 0.28,
 });
+
+export const matCoveLight = new THREE.MeshStandardMaterial({
+  color: 0xfff2d6,
+  emissive: 0xffd28e,
+  emissiveIntensity: 0.72,
+  roughness: 0.22,
+});
+
 export const matWater = registerReflectiveMaterial(
   new THREE.MeshStandardMaterial({
     color: 0x2290b5,
@@ -492,6 +613,77 @@ export const matBedFabric = new THREE.MeshStandardMaterial({ color: 0xebe6dd, ro
 export const matBedAccent = new THREE.MeshStandardMaterial({ color: 0xb99a74, roughness: 0.82 });
 export const matNannyBed = new THREE.MeshStandardMaterial({ color: 0xd5dee3, roughness: 0.86 });
 export const matSofa = new THREE.MeshStandardMaterial({ color: 0xe1dbd0, roughness: 0.86 });
+
+// --- SHARED ARCHITECTURAL FURNITURE, DECOR & PERFORMANCE MATERIALS ---
+const _marbleTex = createMarbleTexture('#f4f1ec', 'rgba(130,122,114,0.22)', 1 / 2.0, 1 / 2.0, 901);
+export const matMarble = registerReflectiveMaterial(
+  makeWorldUvMaterial({ map: _marbleTex, roughness: 0.20, metalness: 0.08, envMapIntensity: 0.72 }, 0.004)
+);
+
+const _darkOakTex = createWoodTexture('#553b27', 1 / 1.8, 1 / 1.8, { seed: 902, rows: 10 });
+export const matDarkOak = makeWorldUvMaterial({ map: _darkOakTex, roughness: 0.46, metalness: 0.06 }, 0.009);
+
+const _rugTex = createFabricTexture('#d2c7b7', 'rgba(92,78,64,0.16)', 1 / 1.4, 1 / 1.4, 903);
+export const matFabricRug = makeWorldUvMaterial({ map: _rugTex, roughness: 0.95, metalness: 0.0 }, 0.007);
+
+const _darkRugTex = createFabricTexture('#3a3d46', 'rgba(18,20,26,0.22)', 1 / 1.4, 1 / 1.4, 904);
+export const matDarkRug = makeWorldUvMaterial({ map: _darkRugTex, roughness: 0.94, metalness: 0.0 }, 0.006);
+
+export const matLeather = registerReflectiveMaterial(
+  new THREE.MeshStandardMaterial({ color: 0x7d4c2d, roughness: 0.42, metalness: 0.08, envMapIntensity: 0.45 })
+);
+export const matVelvet = new THREE.MeshStandardMaterial({ color: 0x2f4b4a, roughness: 0.88, metalness: 0.04 });
+export const matCinemaSeat = new THREE.MeshStandardMaterial({ color: 0x5c2329, roughness: 0.84, metalness: 0.05 });
+export const matLinenCurtain = new THREE.MeshStandardMaterial({
+  color: 0xf1ece2,
+  roughness: 0.92,
+  transparent: true,
+  opacity: 0.76,
+  side: THREE.DoubleSide,
+  depthWrite: false,
+});
+export const matStainless = registerReflectiveMaterial(
+  new THREE.MeshStandardMaterial({ color: 0xcbd2da, roughness: 0.24, metalness: 0.86, envMapIntensity: 1.0 })
+);
+export const matBlackSteel = registerReflectiveMaterial(
+  new THREE.MeshStandardMaterial({ color: 0x1e2228, roughness: 0.34, metalness: 0.78, envMapIntensity: 0.75 })
+);
+export const matFoliageIndoor = new THREE.MeshStandardMaterial({ color: 0x3b6740, roughness: 0.82 });
+export const matCeramic = new THREE.MeshStandardMaterial({ color: 0xb9805b, roughness: 0.68, metalness: 0.05 });
+export const matScreenGlow = registerReflectiveMaterial(
+  new THREE.MeshStandardMaterial({
+    color: 0x101824,
+    emissive: 0x1d3557,
+    emissiveIntensity: 0.38,
+    roughness: 0.12,
+    metalness: 0.40,
+    envMapIntensity: 0.9,
+  })
+);
+export const matSafetyYellow = new THREE.MeshStandardMaterial({ color: 0xe6b422, roughness: 0.48, metalness: 0.12 });
+export const matYogaMat = new THREE.MeshStandardMaterial({ color: 0x52b788, roughness: 0.88 });
+export const matSkyGrass = new THREE.MeshStandardMaterial({ color: 0x4b6b43, roughness: 0.92 });
+export const matSolarPanel = registerReflectiveMaterial(
+  new THREE.MeshStandardMaterial({ color: 0x1b2638, roughness: 0.16, metalness: 0.82, envMapIntensity: 1.15 })
+);
+export const matWineWood = new THREE.MeshStandardMaterial({ color: 0x5c2c24, roughness: 0.48 });
+export const matPoolLane = new THREE.MeshBasicMaterial({ color: 0xe0f2fe });
+export const matCinemaFloor = new THREE.MeshStandardMaterial({ color: 0x261c2a, roughness: 0.92 });
+export const matKtvFloor = new THREE.MeshStandardMaterial({ color: 0x231d36, roughness: 0.86 });
+export const matKidsRug = new THREE.MeshStandardMaterial({ color: 0xe6c79c, roughness: 0.92 });
+export const matRecFloor = new THREE.MeshStandardMaterial({ color: 0x2a2736, roughness: 0.90 });
+export const matArt1 = new THREE.MeshStandardMaterial({ map: createArtCanvasTexture(0), roughness: 0.72 });
+export const matArt2 = new THREE.MeshStandardMaterial({ map: createArtCanvasTexture(1), roughness: 0.72 });
+export const matArt3 = new THREE.MeshStandardMaterial({ map: createArtCanvasTexture(2), roughness: 0.72 });
+
+export const matContactAO = new THREE.MeshBasicMaterial({
+  map: createContactAoTexture(),
+  transparent: true,
+  opacity: 0.72,
+  depthWrite: false,
+  polygonOffset: true,
+  polygonOffsetFactor: -1,
+});
 
 export const exteriorShellMeshes = [];
 export function registerShell(mesh) { exteriorShellMeshes.push(mesh); return mesh; }

@@ -36,8 +36,12 @@ import {
   renderer,
   gpuInfo,
   requestShadowUpdate,
+  updateAdaptiveDpr,
+  renderMainScene,
   initResizeHandler,
 } from './core/scene.js';
+import { syncSkyDomeToCamera } from './core/environment.js';
+import { focusShadowFrustum, updateDynamicInteriorLights } from './core/lighting.js';
 import { batchStaticGroup } from './core/optimizeScene.js';
 import { buildStaticColliders, getObstacleCount } from './core/collision.js';
 import { exteriorShellMeshes } from './core/materials.js';
@@ -252,6 +256,75 @@ let fpsFrames = 0;
 let fpsAccum = 0;
 
 let wasPlanActive = false;
+let wasFpActive = false;
+
+function applyFirstPersonVisibilityCulling() {
+  const px = fpState.pos.x;
+  const pz = fpState.pos.z;
+  const fy = fpState.feetY;
+
+  const insideFootprint = Math.abs(px) < 20.6 && pz > -14.8 && pz < 11.8;
+  const nearStairwell = Math.hypot(px, pz + 1.5) < 7.8;
+  const nearRamp = px < -14.5 && pz > 5.0 && pz < 42.0;
+
+  if (fy < -5.8) {
+    // Deep underground B2: hide courtyard, ramp, and 1F–roof completely!
+    groundGroup.visible = false;
+    rampGroup.visible = false;
+    undergroundRoot.visible = true;
+    subGrid.visible = false;
+    floorGroups.B2.visible = true;
+    floorGroups.B1.visible = nearStairwell;
+    for (let i = 2; i < floorOrder.length; i++) floorGroups[floorOrder[i]].visible = false;
+    return;
+  }
+
+  if (fy < -1.5) {
+    // Underground B1 68-bay garage: only show B1, ramp, B2 near stair, 1F near stair/ramp
+    groundGroup.visible = nearRamp;
+    rampGroup.visible = true;
+    undergroundRoot.visible = true;
+    subGrid.visible = false;
+    floorGroups.B2.visible = nearStairwell;
+    floorGroups.B1.visible = true;
+    floorGroups['1F'].visible = nearStairwell || nearRamp;
+    for (let i = 3; i < floorOrder.length; i++) floorGroups[floorOrder[i]].visible = false;
+    return;
+  }
+
+  // Above ground
+  groundGroup.visible = true;
+  if (!insideFootprint && fy < 2.8) {
+    // Walking outdoors in the 10,000㎡ courtyard: show full exterior silhouette, hide underground unless near ramp
+    rampGroup.visible = true;
+    undergroundRoot.visible = nearRamp;
+    subGrid.visible = false;
+    floorGroups.B2.visible = false;
+    floorGroups.B1.visible = nearRamp;
+    for (let i = 2; i < floorOrder.length; i++) floorGroups[floorOrder[i]].visible = true;
+    return;
+  }
+
+  // Inside the 5-story villa (or roof terrace): render ONLY active floor ±1 for massive draw-call reduction!
+  let curIdx = 2; // 1F
+  if (fy >= 18.0) curIdx = 7; // roof
+  else if (fy >= 14.3) curIdx = 6; // 5F
+  else if (fy >= 10.5) curIdx = 5; // 4F
+  else if (fy >= 6.7) curIdx = 4; // 3F
+  else if (fy >= 2.6) curIdx = 3; // 2F
+
+  rampGroup.visible = curIdx <= 3;
+  const showB1 = (curIdx === 2 && (nearStairwell || nearRamp));
+  undergroundRoot.visible = showB1;
+  subGrid.visible = false;
+  floorGroups.B2.visible = false;
+  floorGroups.B1.visible = showB1;
+
+  for (let i = 2; i < floorOrder.length; i++) {
+    // Always keep adjacent floors visible so stairwells & floor/ceiling slabs are 100% sealed
+    floorGroups[floorOrder[i]].visible = Math.abs(i - curIdx) <= 1;
+  }
+}
 
 function animate() {
   if (gpuInfo.isSoftware) {
@@ -276,7 +349,18 @@ function animate() {
   const damp = 1 - Math.exp(-8 * dt);
   if (fpState.active) {
     updateFirstPerson(dt, t);
+    applyFirstPersonVisibilityCulling();
+    updateDynamicInteriorLights(true, fpState.pos.x, fpState.feetY, fpState.pos.z);
+    focusShadowFrustum(fpState.pos.x, fpState.pos.z, 30);
+    wasFpActive = true;
   } else {
+    if (wasFpActive) {
+      wasFpActive = false;
+      groundGroup.visible = true;
+      rampGroup.visible = true;
+      updateDynamicInteriorLights(false, 0, 0, 0);
+      focusShadowFrustum(0, 0, 82, true);
+    }
     if (orbit.autoRotate && !orbit.isDragging) orbit.goalTheta += dt * 0.18;
     orbit.theta += (orbit.goalTheta - orbit.theta) * damp;
     orbit.phi += (orbit.goalPhi - orbit.phi) * damp;
@@ -307,20 +391,16 @@ function animate() {
     syncGroundTransparency();
   }
 
-  // Occlusion culling: show B1/B2 only when viewing B1/B2, X-ray, exploded, or in FP near stairwell/ramp/underground
-  const fpNearUndergroundView =
-    fpState.active &&
-    (fpState.feetY < -0.25 ||
-      (fpState.feetY < 2.2 && Math.hypot(fpState.pos.x, fpState.pos.z + 1.5) < 8.5) ||
-      (fpState.pos.x < -15.5 && fpState.pos.z > 6.0 && fpState.pos.z < 41.0));
-  const needUnderground =
-    state.activeFloor === 'B1' ||
-    state.activeFloor === 'B2' ||
-    state.groundTransparency > 0.02 ||
-    state.explodeFactor > 0.02 ||
-    fpNearUndergroundView;
-  undergroundRoot.visible = needUnderground;
-  subGrid.visible = needUnderground && !fpState.active;
+  // Orbit-mode underground visibility culling
+  if (!fpState.active) {
+    const needUnderground =
+      state.activeFloor === 'B1' ||
+      state.activeFloor === 'B2' ||
+      state.groundTransparency > 0.02 ||
+      state.explodeFactor > 0.02;
+    undergroundRoot.visible = needUnderground;
+    subGrid.visible = needUnderground;
+  }
 
   if (state.showFlows) {
     for (let i = 0; i < flowAnimItems.length; i++) {
@@ -330,7 +410,7 @@ function animate() {
     }
   }
 
-  if (needUnderground && floorGroups.B1.visible) {
+  if (undergroundRoot.visible && floorGroups.B1.visible) {
     turntableGroup.rotation.y = t * 0.25;
   }
 
@@ -350,7 +430,9 @@ function animate() {
   }
 
   // Animate Cruising Car smoothly driving from Gate -> Sunken Ramp -> B1 68-Bay Ring Road
-  const showCar = state.activeFloor === 'all' || state.activeFloor === 'B1';
+  const showCar =
+    (groundGroup.visible || (undergroundRoot.visible && floorGroups.B1.visible)) &&
+    (state.activeFloor === 'all' || state.activeFloor === 'B1' || fpState.active);
   cruisingCar.visible = showCar;
   if (showCar) {
     const cu = (t * 0.042) % 1.0;
@@ -360,14 +442,15 @@ function animate() {
     cruisingCar.lookAt(cNext);
   }
 
+  syncSkyDomeToCamera(camera.position);
   updateStaff(dt, t);
-  renderer.render(scene, camera);
+  renderMainScene();
   updateLabels();
 
-  // Rolling FPS & GPU draw-call telemetry
+  // Rolling FPS & GPU draw-call telemetry + gentle adaptive DPR
   fpsFrames++;
   fpsAccum += dt;
-  if (fpsAccum >= 0.4) {
+  if (fpsAccum >= 0.45) {
     const fps = fpsFrames / fpsAccum;
     const calls = renderer.info.render.calls;
     const triangles = renderer.info.render.triangles;
@@ -375,6 +458,7 @@ function animate() {
     window.__ESTATE_PERF__.calls = calls;
     window.__ESTATE_PERF__.triangles = triangles;
     updateFpPerfBadge(fps, calls);
+    updateAdaptiveDpr(fps);
     fpsFrames = 0;
     fpsAccum = 0;
   }

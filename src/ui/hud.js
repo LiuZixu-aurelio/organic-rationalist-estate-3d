@@ -1,9 +1,10 @@
 import { scene, requestShadowUpdate } from '../core/scene.js';
 import { applyEnvironmentMap } from '../core/environment.js';
+import { setPostProcessingMode } from '../core/postprocess.js';
 import { state, planState, fpState } from '../core/state.js';
 import { FLOOR_INFO } from '../data/floorMetadata.js';
-import { exteriorShellMeshes, matWarmGlow } from '../core/materials.js';
-import { hemiLight, sunLight, nightPointLights } from '../core/lighting.js';
+import { exteriorShellMeshes, matWarmGlow, matCoveLight } from '../core/materials.js';
+import { hemiLight, sunLight, fillLight, nightPointLights, setSunDirectionOffset } from '../core/lighting.js';
 import { flowGroup } from '../world/flowLines.js';
 import { floorGroups, floorBaseY, floorOrder } from '../world/buildingHelpers.js';
 import { orbit, CAM_PRESETS } from '../controls/orbitControls.js';
@@ -124,6 +125,7 @@ export function initHud({ onFpTeleport } = {}) {
   function setLighting(mode) {
     state.lighting = mode;
     applyEnvironmentMap(mode);
+    setPostProcessingMode(mode);
     ['day', 'dusk', 'night'].forEach(m => {
       const btn = document.getElementById(`btn-light-${m}`), mbtn = document.getElementById(`btn-m-${m}`);
       if (btn) btn.classList.toggle('active', m === mode);
@@ -131,20 +133,26 @@ export function initHud({ onFpTeleport } = {}) {
       if (mbtn) mbtn.className = m === mode ? 'flex-1 py-1 rounded-lg text-[11px] bg-amber-300 text-gray-900 font-medium' : 'flex-1 py-1 rounded-lg text-[11px] bg-white/10 text-gray-300';
     });
     if (mode === 'day') {
-      scene.background.setHex(0xcfdbe6); scene.fog.color.setHex(0xcfdbe6);
-      sunLight.color.setHex(0xfff6e8); sunLight.intensity = 1.38; sunLight.position.set(68, 96, 58);
-      hemiLight.intensity = 0.72; matWarmGlow.emissiveIntensity = 0.45;
+      scene.background.setHex(0xc8d8e8); scene.fog.color.setHex(0xc8d8e8); scene.fog.density = 0.00145;
+      sunLight.color.setHex(0xfff4e0); sunLight.intensity = 1.28; setSunDirectionOffset(68, 96, 58);
+      hemiLight.color.setHex(0xedf5ff); hemiLight.groundColor.setHex(0x5c5b50); hemiLight.intensity = 0.56;
+      fillLight.intensity = 0.30;
+      matWarmGlow.emissiveIntensity = 0.55; matCoveLight.emissiveIntensity = 0.72;
       nightPointLights.forEach(p => { p.light.intensity = p.base; });
     } else if (mode === 'dusk') {
-      scene.background.setHex(0x3a2d3b); scene.fog.color.setHex(0x3a2d3b);
-      sunLight.color.setHex(0xff9d5c); sunLight.intensity = 1.18; sunLight.position.set(-80, 32, 48);
-      hemiLight.intensity = 0.42; matWarmGlow.emissiveIntensity = 1.2;
-      nightPointLights.forEach(p => { p.light.intensity = p.base * 2.1; });
+      scene.background.setHex(0x3a2a38); scene.fog.color.setHex(0x4b3540); scene.fog.density = 0.00185;
+      sunLight.color.setHex(0xff9654); sunLight.intensity = 1.12; setSunDirectionOffset(-82, 30, 50);
+      hemiLight.color.setHex(0xffc9a3); hemiLight.groundColor.setHex(0x362a2c); hemiLight.intensity = 0.36;
+      fillLight.intensity = 0.22;
+      matWarmGlow.emissiveIntensity = 1.25; matCoveLight.emissiveIntensity = 1.35;
+      nightPointLights.forEach(p => { p.light.intensity = p.base * 1.95; });
     } else {
-      scene.background.setHex(0x0c1322); scene.fog.color.setHex(0x0c1322);
-      sunLight.color.setHex(0x7ca2d6); sunLight.intensity = 0.34; sunLight.position.set(45, 78, -50);
-      hemiLight.intensity = 0.24; matWarmGlow.emissiveIntensity = 1.9;
-      nightPointLights.forEach(p => { p.light.intensity = p.base * 3.4; });
+      scene.background.setHex(0x0a1120); scene.fog.color.setHex(0x0c1528); scene.fog.density = 0.0021;
+      sunLight.color.setHex(0x88b0e6); sunLight.intensity = 0.32; setSunDirectionOffset(45, 78, -50);
+      hemiLight.color.setHex(0x3b5882); hemiLight.groundColor.setHex(0x161a24); hemiLight.intensity = 0.24;
+      fillLight.intensity = 0.14;
+      matWarmGlow.emissiveIntensity = 1.85; matCoveLight.emissiveIntensity = 1.95;
+      nightPointLights.forEach(p => { p.light.intensity = p.base * 3.1; });
     }
     requestShadowUpdate();
   }
