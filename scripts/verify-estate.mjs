@@ -404,5 +404,59 @@ runFloorFloodFill('B2', 0, 3.5, { xMin: -44.5, xMax: 44.5, zMin: -44.0, zMax: 44
   U('Wine Cellar & Tasting', 0, -15.0),
 ], 0.70);
 
+// =========================================================================
+// PART 4: STAFF STATE MACHINE, INTERACTION, BANQUET/VALET & FLOW REMOVAL
+// =========================================================================
+console.log('\n=== STAFF STATE MACHINE & ESTATE MODE TESTS ===');
+const { state, fpState } = await import('../src/core/state.js');
+const { banquetGalaGroup } = await import('../src/world/interiorDetails.js');
+const {
+  staffEntities,
+  toggleStaffFollow,
+  applyEstateMode,
+  summonStaffToPlayer,
+  getStaffSummary,
+  updateStaff,
+  resolveRoomLabel,
+} = await import('../src/world/staff.js');
+
+assert(!('showFlows' in state), 'Circulation flow state removed cleanly from state.js');
+assert(staffEntities.length === 18, `18 staff entities initialized (actual=${staffEntities.length})`);
+
+// Test following + cross-floor transfer (1F -> 5F)
+fpState.active = true;
+fpState.pos.set(0, floorBaseY['1F'] + 2.1, 3.0);
+fpState.feetY = floorBaseY['1F'] + 0.44;
+toggleStaffFollow('butler_head');
+const butler = staffEntities.find((s) => s.id === 'butler_head');
+assert(butler.status === 'following', 'Butler switched to following state');
+
+// Move player to 5F and tick staff AI -> butler should transfer automatically to 5F!
+fpState.pos.set(-2.0, floorBaseY['5F'] + 2.1, 3.0);
+fpState.feetY = floorBaseY['5F'] + 0.44;
+updateStaff(0.05, 1.0);
+assert(butler.floorKey === '5F', `Following butler transferred across floors to 5F (floorKey=${butler.floorKey})`);
+
+// Test summoning chef directly to player's current floor (5F)
+summonStaffToPlayer('chef_head');
+const chef = staffEntities.find((s) => s.id === 'chef_head');
+assert(chef.floorKey === '5F' && chef.status === 'assigned', `Summoned chef arrived on 5F (floor=${chef.floorKey}, status=${chef.status})`);
+
+// Test Banquet Mode (gala table visible + valet car at front + reception assigned)
+applyEstateMode('banquet');
+assert(state.banquetReady === true && banquetGalaGroup && banquetGalaGroup.visible === true, 'Banquet mode activates 3D gala candelabra/tableware');
+assert(state.carMode === 'valet_front', 'Banquet mode dispatches flagship car to front roundabout (valet_front)');
+
+// Test Quiet Mode (indoor staff resting, security patrolling)
+applyEstateMode('quiet');
+const quietSum = getStaffSummary();
+assert(quietSum.active === 3 && quietSum.resting === 15, `Quiet mode keeps 3 security active & 15 resting (active=${quietSum.active}, resting=${quietSum.resting})`);
+
+// Restore daily mode
+applyEstateMode('daily');
+const dailySum = getStaffSummary();
+assert(dailySum.active === 18 && !banquetGalaGroup.visible && state.carMode === 'cruise', 'Daily mode restores all 18 staff, hides gala set & resumes cruise');
+assert(resolveRoomLabel('1F', 10.0, 5.4) === '下沉圆形客厅', 'Room resolver accurately identifies 1F Sunken Living Room');
+
 console.log(`\n=== VERIFICATION COMPLETE: ${failures === 0 ? 'ALL PASSED' : failures + ' FAILED'} ===`);
 process.exit(failures === 0 ? 0 : 1);

@@ -163,8 +163,26 @@ const rimGeoNS = new THREE.BoxGeometry(100.4, rimDepth, 0.4), rimGeoEW = new THR
   groundGroup.add(rm);
 });
 
-const outerGrid = new THREE.GridHelper(160, 32, 0x6b7280, 0x374151);
-outerGrid.position.y = -0.32; outerGrid.material.transparent = true; outerGrid.material.opacity = 0.24; scene.add(outerGrid);
+// Surrounding natural estate apron & distant scenic foothills (replaces artificial floating grid!)
+const matOuterMeadow = registerGroundMat(new THREE.MeshStandardMaterial({ color: 0x4b6344, roughness: 0.96 }));
+const matDistantHill = new THREE.MeshStandardMaterial({ color: 0x4f6458, roughness: 0.98 });
+const apronRing = new THREE.Mesh(new THREE.RingGeometry(68, 255, 36), matOuterMeadow);
+apronRing.rotation.x = -Math.PI / 2;
+apronRing.position.y = -0.35;
+apronRing.userData.noCollide = true;
+groundGroup.add(apronRing);
+// Soft surrounding hillside ridges at r ≈ 175–220m for realistic 5F & Roof terrace vista
+for (let i = 0; i < 14; i++) {
+  const ang = (i / 14) * Math.PI * 2 + 0.2;
+  const dist = 165 + (i % 3) * 24;
+  const hRadius = 38 + (i % 4) * 14;
+  const hHeight = 16 + (i % 3) * 11;
+  const hill = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), matDistantHill);
+  hill.scale.set(hRadius * 1.4, hHeight, hRadius);
+  hill.position.set(Math.cos(ang) * dist, -1.2, Math.sin(ang) * dist);
+  hill.userData.noCollide = true;
+  groundGroup.add(hill);
+}
 export const subGrid = new THREE.GridHelper(100, 20, 0xd8b57c, 0x38bdf8);
 subGrid.position.y = -8.48; subGrid.material.transparent = true; subGrid.material.opacity = 0.2; scene.add(subGrid);
 

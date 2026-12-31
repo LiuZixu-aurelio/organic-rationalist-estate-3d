@@ -7,7 +7,6 @@ import {
   Sun,
   Sunset,
   Moon,
-  Route,
   MapPin,
   Users,
   Footprints,
@@ -44,7 +43,7 @@ import { syncSkyDomeToCamera } from './core/environment.js';
 import { focusShadowFrustum, updateDynamicInteriorLights } from './core/lighting.js';
 import { batchStaticGroup } from './core/optimizeScene.js';
 import { buildStaticColliders, getObstacleCount } from './core/collision.js';
-import { exteriorShellMeshes } from './core/materials.js';
+import { exteriorShellMeshes, updateWaterRipples } from './core/materials.js';
 import { state, planState, fpState } from './core/state.js';
 import {
   groundGroup,
@@ -55,7 +54,6 @@ import {
   fireCore,
   koiFish,
 } from './world/courtyard.js';
-import { flowAnimItems } from './world/flowLines.js';
 import {
   undergroundRoot,
   buildingRoot,
@@ -69,6 +67,14 @@ import './world/aboveGround.js';
 import { buildInteriorDetails } from './world/interiorDetails.js';
 import { updateStaff } from './world/staff.js';
 import {
+  initStaffInteraction,
+  updateStaffInteraction,
+  tryInteractWithTargetedStaff,
+  closeStaffDialog,
+  isStaffDialogOpen,
+  handleStaffDialogNumberKey,
+} from './world/staffInteraction.js';
+import {
   orbit,
   updateCameraImmediate,
   initOrbitControls,
@@ -78,19 +84,21 @@ import {
   setFirstPersonMode,
   updateFirstPerson,
   updateFpPerfBadge,
+  toggleFpCrouch,
   initFirstPersonControls,
 } from './controls/firstPerson.js';
 import { initLabels, updateLabels } from './ui/labels.js';
 import { setPlanMode, initPlanView } from './ui/planView.js';
 import { initHud } from './ui/hud.js';
+import { initStaffPanel } from './ui/staffPanel.js';
 
-// Build fine interior furniture & landscape uplighting
+// Build fine interior furniture & architectural details
 buildInteriorDetails();
 
 // Build spatial 2D OBB/Circle/Stair/Ramp colliders BEFORE static VBO merging collapses individual meshes
 buildStaticColliders([groundGroup, rampGroup, undergroundRoot, buildingRoot]);
 
-// GPU Static Geometry Batching: collapse ~1,500+ static meshes/lines per group into minimal VBO draw calls
+// GPU Static Geometry Batching: collapse static meshes/lines per group into minimal VBO draw calls
 const batchExclude = new Set(exteriorShellMeshes);
 const batchSummary = { originalMeshes: 0, batchedMeshes: 0 };
 [groundGroup, rampGroup, ...floorOrder.map((k) => floorGroups[k])].forEach((grp) => {
@@ -100,9 +108,11 @@ const batchSummary = { originalMeshes: 0, batchedMeshes: 0 };
 });
 requestShadowUpdate();
 
-// Initialize 3D labels, HUD controls, 2D CAD floorplan view, orbit & first-person controls
+// Initialize 3D labels, HUD controls, live 18-person staff manager, NPC interaction, 2D CAD & controls
 initLabels();
 const hud = initHud({ onFpTeleport: teleportFpToFloor });
+initStaffPanel({ selectFloor: hud.selectFloor, setLighting: hud.setLighting });
+initStaffInteraction({ setLighting: hud.setLighting, toggleStaffPanel: hud.toggleStaffPanel });
 initOrbitControls({ onAutoRotateChange: hud.updateAutoRotateBtn });
 initPlanView({ selectFloor: hud.selectFloor });
 initFirstPersonControls({
@@ -113,6 +123,7 @@ initFirstPersonControls({
   setGroundTransparency: hud.setGroundTransparency,
   setPlanMode,
   updateAutoRotateBtn: hud.updateAutoRotateBtn,
+  toggleStaffPanel: hud.toggleStaffPanel,
 });
 initResizeHandler();
 
@@ -124,7 +135,6 @@ createIcons({
     Sun,
     Sunset,
     Moon,
-    Route,
     MapPin,
     Users,
     Footprints,
@@ -149,14 +159,41 @@ createIcons({
 
 // Global keyboard shortcuts & double-click floor refocus
 window.addEventListener('keydown', (e) => {
-  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT')) return;
   fpState.keys[e.code] = true;
+
+  if (e.key === 'Tab') {
+    e.preventDefault();
+    hud.toggleStaffPanel();
+    return;
+  }
   if (e.key === 'v' || e.key === 'V') {
     setFirstPersonMode(!fpState.active);
     return;
   }
-  if (e.key === 'Escape' && fpState.active) {
-    setFirstPersonMode(false);
+  if (e.key === 'Escape') {
+    if (isStaffDialogOpen()) {
+      closeStaffDialog();
+      return;
+    }
+    if (fpState.active) {
+      setFirstPersonMode(false);
+      return;
+    }
+  }
+  if (fpState.active && (e.key === 'e' || e.key === 'E')) {
+    e.preventDefault();
+    tryInteractWithTargetedStaff();
+    return;
+  }
+  if (fpState.active && (e.key === 'c' || e.key === 'C')) {
+    e.preventDefault();
+    toggleFpCrouch();
+    return;
+  }
+  if (fpState.active && isStaffDialogOpen() && e.key >= '1' && e.key <= '6') {
+    e.preventDefault();
+    handleStaffDialogNumberKey(Number(e.key));
     return;
   }
   if (
@@ -171,7 +208,6 @@ window.addEventListener('keydown', (e) => {
       'ArrowLeft',
       'ArrowRight',
       'KeyQ',
-      'KeyE',
     ].includes(e.code)
   ) {
     e.preventDefault();
@@ -200,9 +236,6 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     orbit.autoRotate = !orbit.autoRotate;
     hud.updateAutoRotateBtn();
-  }
-  if (e.key === 'f' || e.key === 'F') {
-    document.getElementById('btn-toggle-flow').click();
   }
   if (e.key === 'h' || e.key === 'H') {
     document.getElementById('btn-toggle-all-hud').click();
@@ -402,19 +435,12 @@ function animate() {
     subGrid.visible = needUnderground;
   }
 
-  if (state.showFlows) {
-    for (let i = 0; i < flowAnimItems.length; i++) {
-      const item = flowAnimItems[i];
-      const u = (item.offset + t * item.speed) % 1.0;
-      item.mesh.position.copy(item.curve.getPointAt(u));
-    }
-  }
-
   if (undergroundRoot.visible && floorGroups.B1.visible) {
     turntableGroup.rotation.y = t * 0.25;
   }
 
-  // Animate Koi Fish swimming gently in North Chinese Pond
+  // Animate Koi Fish, Pool Water Ripples & Firepit Glow
+  updateWaterRipples(t);
   if (groundGroup.visible) {
     for (let i = 0; i < koiFish.length; i++) {
       const kf = koiFish[i];
@@ -429,21 +455,31 @@ function animate() {
     fireCore.scale.setScalar(1 + Math.sin(t * 5.2) * 0.04);
   }
 
-  // Animate Cruising Car smoothly driving from Gate -> Sunken Ramp -> B1 68-Bay Ring Road
+  // Flagship Car Modes: dynamic ring-road cruise, valet parked at 1F South Roundabout, or B1 garage charging bay
   const showCar =
     (groundGroup.visible || (undergroundRoot.visible && floorGroups.B1.visible)) &&
     (state.activeFloor === 'all' || state.activeFloor === 'B1' || fpState.active);
   cruisingCar.visible = showCar;
   if (showCar) {
-    const cu = (t * 0.042) % 1.0;
-    const cPos = cruiseCurve.getPointAt(cu);
-    const cNext = cruiseCurve.getPointAt((cu + 0.005) % 1.0);
-    cruisingCar.position.copy(cPos);
-    cruisingCar.lookAt(cNext);
+    if (state.carMode === 'valet_front') {
+      // Valet waiting gracefully beside the South Arrival Water Roundabout facing Grand Entrance
+      cruisingCar.position.set(3.2, 0.14, 21.8);
+      cruisingCar.rotation.set(0, -0.35, 0);
+    } else if (state.carMode === 'garage_parked') {
+      cruisingCar.position.set(16.0, -3.78, -22.2);
+      cruisingCar.rotation.set(0, Math.PI, 0);
+    } else {
+      const cu = (t * 0.042) % 1.0;
+      const cPos = cruiseCurve.getPointAt(cu);
+      const cNext = cruiseCurve.getPointAt((cu + 0.005) % 1.0);
+      cruisingCar.position.copy(cPos);
+      cruisingCar.lookAt(cNext);
+    }
   }
 
   syncSkyDomeToCamera(camera.position);
   updateStaff(dt, t);
+  updateStaffInteraction();
   renderMainScene();
   updateLabels();
 

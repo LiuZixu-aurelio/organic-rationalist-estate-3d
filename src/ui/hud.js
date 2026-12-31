@@ -5,7 +5,6 @@ import { state, planState, fpState } from '../core/state.js';
 import { FLOOR_INFO } from '../data/floorMetadata.js';
 import { exteriorShellMeshes, matWarmGlow, matCoveLight } from '../core/materials.js';
 import { hemiLight, sunLight, fillLight, nightPointLights, setSunDirectionOffset } from '../core/lighting.js';
-import { flowGroup } from '../world/flowLines.js';
 import { floorGroups, floorBaseY, floorOrder } from '../world/buildingHelpers.js';
 import { orbit, CAM_PRESETS } from '../controls/orbitControls.js';
 import { renderPlanView } from './planView.js';
@@ -161,11 +160,6 @@ export function initHud({ onFpTeleport } = {}) {
     document.getElementById(`btn-m-${m}`).addEventListener('click', () => setLighting(m));
   });
 
-  document.getElementById('btn-toggle-flow').addEventListener('click', (e) => {
-    state.showFlows = !state.showFlows; flowGroup.visible = state.showFlows;
-    if (typeof planState !== 'undefined' && planState.active) renderPlanView(state.activeFloor);
-    e.currentTarget.classList.toggle('text-emerald-300', state.showFlows); e.currentTarget.classList.toggle('text-gray-400', !state.showFlows);
-  });
   document.getElementById('btn-toggle-labels').addEventListener('click', (e) => {
     state.showLabels = !state.showLabels;
     if (typeof planState !== 'undefined' && planState.active) renderPlanView(state.activeFloor);
@@ -231,6 +225,19 @@ export function initHud({ onFpTeleport } = {}) {
 
   document.getElementById('btn-toggle-inspector').addEventListener('click', () => { inspectorEl.classList.toggle('collapsed'); syncAllHudLabel(); });
 
+  function toggleStaffPanel(forceOpen) {
+    const isCollapsed = inspectorEl.classList.contains('collapsed');
+    const isOnStaff = !panelStaffWrap.classList.contains('hidden');
+    const shouldOpen = forceOpen !== undefined ? forceOpen : (isCollapsed || !isOnStaff);
+    if (shouldOpen) {
+      setInspectorTab('staff');
+      inspectorEl.classList.remove('collapsed');
+    } else {
+      inspectorEl.classList.add('collapsed');
+    }
+    syncAllHudLabel();
+  }
+
   renderInspector('all');
 
   return {
@@ -241,5 +248,7 @@ export function initHud({ onFpTeleport } = {}) {
     setShellCutaway,
     setLighting,
     updateAutoRotateBtn,
+    setInspectorTab,
+    toggleStaffPanel,
   };
 }

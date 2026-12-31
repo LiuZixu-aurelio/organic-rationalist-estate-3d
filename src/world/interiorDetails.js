@@ -42,10 +42,21 @@ import {
   addTeaRoomSuite,
   addLaundryAppliances,
   addFloorCeilingLights,
+  addWindowDrapery,
+  addClosetGarmentRack,
+  createBanquetGalaGroup,
   addB1GarageDetails,
   addB2FacilityDetails,
   addRoofTerraceDetails,
 } from './furniture.js';
+
+export let banquetGalaGroup = null;
+
+export function setBanquetGalaReady(active) {
+  if (banquetGalaGroup) {
+    banquetGalaGroup.visible = Boolean(active);
+  }
+}
 
 function addBox(parent, w, h, d, x, y, z, mat, noCollide = false) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
@@ -60,15 +71,18 @@ export function buildInteriorDetails() {
   // =========================================================================
   // 1F — GRAND FOYER, SUNKEN LOUNGE, BANQUET, SHOW KITCHEN, TEA ROOM, STUDY, SUITES
   // =========================================================================
-  // Sunken Circular Living Room Focal Details
+  // Sunken Circular Living Room Focal Details + Sheer Curtains along East Glass Facade
   addCoffeeTable(g1F, 10.0, 5.4, 2.05, 2.05, 0, true, 0.44);
   addArmchair(g1F, 7.6, 8.8, 2.4, matLeather, 0.44);
   addFloorLamp(g1F, 12.8, 2.8, 0.44);
   addIndoorPlant(g1F, 13.6, 9.8, 1.15, 0.44);
   addIndoorPlant(g1F, 3.2, 10.4, 1.05, 0.44);
+  addWindowDrapery(g1F, 18.85, 2.2, 1.35, 3.6, Math.PI / 2, 0.44);
+  addWindowDrapery(g1F, 18.85, -4.6, 1.35, 3.6, Math.PI / 2, 0.44);
 
-  // Formal 12-Seat Banquet Hall + Sideboard Credenza
+  // Formal 12-Seat Banquet Hall + Sideboard Credenza + Toggleable Gala Dining Setup
   addDiningSuite(g1F, 5.4, -8.2, 4.6, 1.48, 5, 4.1, 0.44);
+  banquetGalaGroup = createBanquetGalaGroup(g1F, 5.4, -8.2, 1.24);
   addBox(g1F, 3.6, 0.84, 0.55, 5.4, 0.86, -11.35, matDarkOak, false);
   addBox(g1F, 3.66, 0.05, 0.58, 5.4, 1.30, -11.35, matMarble, true);
   addWallArt(g1F, 5.4, 2.25, -11.65, 2.2, 1.25, 0, 0);
@@ -87,8 +101,10 @@ export function buildInteriorDetails() {
   addWallArt(g1F, 13.02, 2.1, -9.0, 1.6, 1.1, Math.PI / 2, 2);
   addIndoorPlant(g1F, 18.2, -10.8, 0.95, 0.44);
 
-  // 1F Full Chinese & Western Show Kitchen
+  // 1F Full Chinese & Western Show Kitchen + Espresso Machine & Fruit Bowl on Show Island
   addFullKitchenSuite(g1F, 0.44);
+  addBox(g1F, 0.36, 0.38, 0.32, -9.75, 1.54, -4.6, matStainless, true); // espresso machine
+  addBox(g1F, 0.28, 0.10, 0.28, -8.85, 1.40, -4.6, matCeramic, true);   // ceramic fruit bowl
 
   // 1F Elder Garden Suite (SW: x ∈ [-19.2, -10.4], z ∈ [3.2, 11.8])
   addBedroomFurnishings(g1F, {
@@ -309,21 +325,25 @@ export function buildInteriorDetails() {
   // =========================================================================
   // 5F — MASTER SANCTUARY, CLOSETS, STUDIES, VAULT, LIVING & 270° SKY TERRACE
   // =========================================================================
-  // 5F Master Bedroom Furnishings
+  // 5F Master Bedroom Furnishings + Sheer Panoramic Drapery
   addBedroomFurnishings(g5F, {
     bedX: 12.6, bedZ: 1.8, bedRotY: -Math.PI / 2,
     armchair: { x: 8.6, z: 4.0, rotY: 2.3 },
     plant: { x: 14.8, z: -1.0 },
   });
+  addWindowDrapery(g5F, 15.65, -0.6, 1.25, 3.15, Math.PI / 2, 0.44);
+  addWindowDrapery(g5F, 15.65, 4.4, 1.25, 3.15, Math.PI / 2, 0.44);
   addFloorLamp(g5F, 14.6, 4.4, 0.44);
 
   // 5F His Walk-in Closet (x ∈ [-4.6, 0.4], z ∈ [-9.6, -4.4])
   addBox(g5F, 4.4, 2.55, 0.56, -2.1, 1.72, -9.15, matDarkOak, false);
   addBox(g5F, 0.56, 2.55, 3.6, -4.15, 1.72, -6.8, matDarkOak, false);
+  addClosetGarmentRack(g5F, -2.1, -8.55, 3.6, 0, 0.44);
   addBox(g5F, 1.3, 0.46, 0.65, -2.1, 0.67, -6.8, matLeather, true); // dressing bench
 
   // 5F Her Walk-in Closet & Jewelry Island (x ∈ [0.4, 6.4], z ∈ [-9.6, -4.4])
   addBox(g5F, 5.2, 2.55, 0.56, 3.4, 1.72, -9.15, matDarkOak, false);
+  addClosetGarmentRack(g5F, 3.4, -8.55, 4.4, 0, 0.44);
   addBox(g5F, 2.4, 0.90, 1.0, 3.4, 0.89, -7.0, matMarble, false);
   addBox(g5F, 2.2, 0.12, 0.82, 3.4, 1.38, -7.0, matGlass, true); // glass jewelry display top
 
@@ -341,10 +361,12 @@ export function buildInteriorDetails() {
   addBox(g5F, 0.08, 1.75, 0.08, -8.2, 1.30, 8.5, matWood, true);
   addArmchair(g5F, -11.0, 4.6, 0.6, matVelvet, 0.44);
 
-  // 5F Private Living Lounge & Morning Coffee Bar (x ∈ [-3.5, 5.5], z ∈ [3.8, 9.0])
+  // 5F Private Living Lounge & OLED Media Console (x ∈ [-3.5, 5.5], z ∈ [3.8, 9.0])
   addAreaRug(g5F, 1.4, 6.6, 5.2, 3.8, false, 0.455);
   addSofaUnit(g5F, 1.4, 7.8, 4.2, Math.PI, matSofa, 0.44);
   addCoffeeTable(g5F, 1.4, 6.0, 2.0, 0.95, 0, false, 0.44);
+  addBox(g5F, 2.6, 0.42, 0.46, 1.4, 0.65, 4.15, matDarkOak, false);
+  addBox(g5F, 2.1, 1.15, 0.05, 1.4, 1.56, 4.12, matScreenGlow, true);
   addFloorLamp(g5F, 4.0, 7.8, 0.44);
 
   // 5F Armored Jewelry & Watch Vault (x ∈ [-10.8, -6.8], z ∈ [-9.6, -5.6])

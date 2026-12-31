@@ -26,6 +26,7 @@ let _hooks = {
   setGroundTransparency: () => {},
   setPlanMode: () => {},
   updateAutoRotateBtn: () => {},
+  toggleStaffPanel: () => {},
 };
 
 const fpHud = document.getElementById('fp-hud');
@@ -33,6 +34,7 @@ const fpCrosshair = document.getElementById('fp-crosshair');
 const btnToggleFp = document.getElementById('btn-toggle-fp');
 const lblFpMode = document.getElementById('lbl-fp-mode');
 const btnFpQuality = document.getElementById('btn-fp-quality');
+const btnFpStaff = document.getElementById('btn-fp-staff');
 const fpPerfBadge = document.getElementById('fp-perf-badge');
 
 const QUALITY_ORDER = ['auto', 'performance', 'high'];
@@ -44,6 +46,11 @@ const _right = new THREE.Vector3();
 const _move = new THREE.Vector3();
 const _lookTarget = new THREE.Vector3();
 const _phys = { x: 3.5, z: 22.0, feetY: 0.0, velY: 0.0 };
+let _targetEyeHeight = 1.66;
+
+export function toggleFpCrouch() {
+  _targetEyeHeight = _targetEyeHeight < 1.4 ? 1.66 : 1.18;
+}
 
 // Spawn positions facing the Grand Entrance, Mullioned Glass Curtain Walls & Central Helical Staircase
 export const FP_SPAWNS = {
@@ -110,6 +117,7 @@ export function teleportFpToFloor(floorKey) {
 
   fpState.feetY = groundY;
   fpState.velY = 0;
+  _targetEyeHeight = 1.66;
   fpState.eyeHeight = 1.66;
   fpState.eyeOffset = groundY + fpState.eyeHeight;
   fpState.pos.set(sp.x, fpState.eyeOffset, sp.z);
@@ -170,6 +178,9 @@ export function initFirstPersonControls(hooks = {}) {
       syncQualityButton();
     });
   }
+  if (btnFpStaff) {
+    btnFpStaff.addEventListener('click', () => _hooks.toggleStaffPanel());
+  }
 
   window.addEventListener('keyup', (e) => { fpState.keys[e.code] = false; });
   window.addEventListener('blur', () => {
@@ -193,9 +204,9 @@ export function updateFirstPerson(dt, t) {
   if (k.KeyD || k.ArrowRight) _move.add(_right);
   if (k.KeyA || k.ArrowLeft) _move.sub(_right);
 
-  // Q/E: smooth crouch / tiptoe eye height adjustment (cannot fly through ceilings)
-  if (k.KeyE) fpState.eyeHeight = Math.min(2.02, fpState.eyeHeight + 1.4 * dt);
-  if (k.KeyQ) fpState.eyeHeight = Math.max(1.12, fpState.eyeHeight - 1.4 * dt);
+  // Smooth crouch (C toggle or hold Q); E is reserved for NPC interaction
+  const goalEye = k.KeyQ ? 1.16 : _targetEyeHeight;
+  fpState.eyeHeight += (goalEye - fpState.eyeHeight) * Math.min(1, 9 * dt);
 
   const speed = (k.ShiftLeft || k.ShiftRight) ? 10.2 : 5.4;
   let moving = false;

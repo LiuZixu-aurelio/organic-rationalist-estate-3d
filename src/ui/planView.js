@@ -117,14 +117,6 @@ export function renderPlanView(floorKey) {
     }
   });
 
-  // Circulation flow lines when state.showFlows is enabled
-  if (state.showFlows && data.flows) {
-    data.flows.forEach(fl => {
-      const dStr = fl.pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p[0]} ${p[1]}`).join(' ');
-      out += `<path d="${dStr}" fill="none" stroke="${fl.color}" stroke-width="${isLarge ? 0.55 : 0.2}" stroke-dasharray="${isLarge ? '1.8 1.0' : '0.6 0.35'}" opacity="0.88"/>`;
-    });
-  }
-
   // Per-zone Name + Area (㎡) labels when state.showLabels is enabled
   if (state.showLabels) {
     (data.rooms || []).forEach(r => {

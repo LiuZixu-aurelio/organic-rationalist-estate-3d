@@ -144,6 +144,119 @@ export function createStoneTileTexture(baseHex, lineHex, rx = 1 / 2.4, ry = 1 / 
   return finalizeTexture(c, rx, ry);
 }
 
+function finalizeLinearTexture(canvas, rx = 1, ry = 1) {
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(rx, ry);
+  tex.anisotropy = 4;
+  tex.encoding = THREE.LinearEncoding;
+  return tex;
+}
+
+export function createStoneRoughnessTexture(rx = 1 / 2.4, ry = 1 / 2.4, opts = {}) {
+  const size = 256;
+  const grid = opts.grid || 4;
+  const step = size / grid;
+  const baseVal = opts.baseVal || 118; // ~0.46 satin honed stone face
+  const groutVal = opts.groutVal || 236; // ~0.92 matte rough grout joints
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  const rnd = makeRng(opts.seed || 7701);
+
+  ctx.fillStyle = `rgb(${baseVal},${baseVal},${baseVal})`;
+  ctx.fillRect(0, 0, size, size);
+
+  // Per-slab subtle specular variation
+  for (let gx = 0; gx < grid; gx++) {
+    for (let gy = 0; gy < grid; gy++) {
+      const v = Math.max(40, Math.min(235, Math.round(baseVal + (rnd() - 0.5) * 28)));
+      ctx.fillStyle = `rgb(${v},${v},${v})`;
+      ctx.fillRect(gx * step + 2, gy * step + 2, step - 4, step - 4);
+    }
+  }
+  // Micro mineral pitting
+  for (let i = 0; i < 1600; i++) {
+    const v = Math.max(40, Math.min(245, Math.round(baseVal + (rnd() - 0.45) * 44)));
+    ctx.fillStyle = `rgb(${v},${v},${v})`;
+    ctx.fillRect(rnd() * size, rnd() * size, 2, 1.5);
+  }
+  // Matte rough grout lines
+  ctx.strokeStyle = `rgb(${groutVal},${groutVal},${groutVal})`;
+  ctx.lineWidth = 3;
+  for (let i = 0; i <= size; i += step) {
+    ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, size); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(size, i); ctx.stroke();
+  }
+  return finalizeLinearTexture(c, rx, ry);
+}
+
+export function createWoodRoughnessTexture(rx = 1 / 2.2, ry = 1 / 2.2, opts = {}) {
+  const size = 256;
+  const rows = opts.rows || 8;
+  const rowH = size / rows;
+  const baseVal = opts.baseVal || 126; // ~0.49 satin oiled timber
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  const rnd = makeRng(opts.seed || 6611);
+
+  ctx.fillStyle = `rgb(${baseVal},${baseVal},${baseVal})`;
+  ctx.fillRect(0, 0, size, size);
+
+  for (let row = 0; row < rows; row++) {
+    const y0 = row * rowH;
+    const v = Math.round(baseVal + (rnd() - 0.5) * 32);
+    ctx.fillStyle = `rgb(${v},${v},${v})`;
+    ctx.fillRect(0, y0, size, rowH - 2);
+    // Rough matte V-grooves & end joints
+    const jointX = Math.round(((row * 0.37 + 0.19) % 1) * size);
+    ctx.fillStyle = 'rgb(235,235,235)';
+    ctx.fillRect(0, y0 + rowH - 2, size, 2);
+    ctx.fillRect(jointX, y0, 2, rowH);
+  }
+  return finalizeLinearTexture(c, rx, ry);
+}
+
+function createWaterRippleTexture() {
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, size, size);
+  const rnd = makeRng(31415);
+  for (let i = 0; i < 60; i++) {
+    const x = rnd() * size;
+    const y = rnd() * size;
+    const rx = 18 + rnd() * 26;
+    const ry = 6 + rnd() * 12;
+    const g = ctx.createRadialGradient(x, y, 1, x, y, rx);
+    g.addColorStop(0, i % 2 === 0 ? 'rgba(220,220,220,0.22)' : 'rgba(40,40,40,0.22)');
+    g.addColorStop(1, 'rgba(128,128,128,0)');
+    ctx.fillStyle = g;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(1, ry / rx);
+    ctx.beginPath();
+    ctx.arc(0, 0, rx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  return finalizeLinearTexture(c, 1 / 4.5, 1 / 4.5);
+}
+
+export const waterRippleTex = createWaterRippleTexture();
+
+export function updateWaterRipples(t) {
+  waterRippleTex.offset.x = (t * 0.032) % 1;
+  waterRippleTex.offset.y = (t * 0.021) % 1;
+}
+
 export function createWoodTexture(hex = '#a47e58', rx = 1 / 2.2, ry = 1 / 2.2, opts = {}) {
   const size = 512;
   const plankRows = opts.rows || 8;
@@ -474,15 +587,19 @@ function makeWorldUvMaterial(params, bumpScale = 0.01) {
 }
 
 const _travertineTex = createStoneTileTexture('#e8e0d2', 'rgba(128,115,96,0.28)', 1 / 3.2, 1 / 3.2, { seed: 101, veined: true });
-export const matTravertine = makeWorldUvMaterial(
-  { map: _travertineTex, roughness: 0.58, metalness: 0.04 },
-  0.011
+const _travertineRough = createStoneRoughnessTexture(1 / 3.2, 1 / 3.2, { seed: 101, baseVal: 138, groutVal: 238 });
+export const matTravertine = registerReflectiveMaterial(
+  makeWorldUvMaterial(
+    { map: _travertineTex, roughnessMap: _isSoftwareRenderer ? null : _travertineRough, roughness: 0.72, metalness: 0.04, envMapIntensity: 0.35 },
+    0.011
+  )
 );
 
 const _bathTileTex = createStoneTileTexture('#d7e2e6', 'rgba(108,128,138,0.30)', 1 / 1.8, 1 / 1.8, { seed: 202, veined: true });
+const _bathTileRough = createStoneRoughnessTexture(1 / 1.8, 1 / 1.8, { seed: 202, baseVal: 74, groutVal: 228 });
 export const matBathTile = registerReflectiveMaterial(
   makeWorldUvMaterial(
-    { map: _bathTileTex, roughness: 0.24, metalness: 0.10, envMapIntensity: 0.55 },
+    { map: _bathTileTex, roughnessMap: _isSoftwareRenderer ? null : _bathTileRough, roughness: 0.42, metalness: 0.08, envMapIntensity: 0.62 },
     0.007
   )
 );
@@ -500,21 +617,28 @@ export const matStudioTile = makeWorldUvMaterial(
 );
 
 const _bedroomWoodTex = createWoodTexture('#b8926a', 1 / 2.4, 1 / 2.4, { seed: 505, rows: 8 });
-export const matBedroomWood = makeWorldUvMaterial(
-  { map: _bedroomWoodTex, roughness: 0.56, metalness: 0.04 },
-  0.010
+const _bedroomWoodRough = createWoodRoughnessTexture(1 / 2.4, 1 / 2.4, { seed: 505, rows: 8, baseVal: 122 });
+export const matBedroomWood = registerReflectiveMaterial(
+  makeWorldUvMaterial(
+    { map: _bedroomWoodTex, roughnessMap: _isSoftwareRenderer ? null : _bedroomWoodRough, roughness: 0.72, metalness: 0.04, envMapIntensity: 0.34 },
+    0.010
+  )
 );
 
 const _woodTex = createWoodTexture('#946c47', 1 / 2.2, 1 / 2.2, { seed: 606, rows: 8 });
+const _woodRough = createWoodRoughnessTexture(1 / 2.2, 1 / 2.2, { seed: 606, rows: 8, baseVal: 132 });
 export const matWood = makeWorldUvMaterial(
-  { map: _woodTex, roughness: 0.60, metalness: 0.05 },
+  { map: _woodTex, roughnessMap: _isSoftwareRenderer ? null : _woodRough, roughness: 0.74, metalness: 0.05 },
   0.011
 );
 
 const _walnutWallTex = createWoodTexture('#9f744c', 1 / 2.0, 1 / 2.0, { seed: 707, rows: 10 });
-export const matCurvedWoodWall = makeWorldUvMaterial(
-  { map: _walnutWallTex, roughness: 0.52, metalness: 0.06 },
-  0.009
+const _walnutRough = createWoodRoughnessTexture(1 / 2.0, 1 / 2.0, { seed: 707, rows: 10, baseVal: 112 });
+export const matCurvedWoodWall = registerReflectiveMaterial(
+  makeWorldUvMaterial(
+    { map: _walnutWallTex, roughnessMap: _isSoftwareRenderer ? null : _walnutRough, roughness: 0.68, metalness: 0.06, envMapIntensity: 0.38 },
+    0.009
+  )
 );
 
 const _plasterTex = createPlasterTexture('#f2eee6', 3.0);
@@ -584,21 +708,25 @@ export const matCoveLight = new THREE.MeshStandardMaterial({
 export const matWater = registerReflectiveMaterial(
   new THREE.MeshStandardMaterial({
     color: 0x2290b5,
-    roughness: 0.08,
-    metalness: 0.28,
-    envMapIntensity: 1.05,
+    bumpMap: _isSoftwareRenderer ? null : waterRippleTex,
+    bumpScale: _isSoftwareRenderer ? 0 : 0.024,
+    roughness: 0.07,
+    metalness: 0.26,
+    envMapIntensity: 1.15,
     transparent: true,
-    opacity: 0.86,
+    opacity: 0.84,
   })
 );
 export const matPondWater = registerReflectiveMaterial(
   new THREE.MeshStandardMaterial({
     color: 0x1e4c5a,
+    bumpMap: _isSoftwareRenderer ? null : waterRippleTex,
+    bumpScale: _isSoftwareRenderer ? 0 : 0.018,
     roughness: 0.08,
-    metalness: 0.34,
-    envMapIntensity: 1.05,
+    metalness: 0.32,
+    envMapIntensity: 1.10,
     transparent: true,
-    opacity: 0.89,
+    opacity: 0.88,
   })
 );
 export const matPorcelain = registerReflectiveMaterial(

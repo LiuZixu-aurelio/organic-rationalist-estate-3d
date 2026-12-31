@@ -356,18 +356,6 @@ export function addWallWithDoors(parent, x1, z1, x2, z2, h = 3.2, doors = [], ma
     parentLeaf.add(handle);
   };
 
-  const addCadSwing = (hx, dw, closedDir, localSwing) => {
-    const pts = [];
-    const segs = 14;
-    for (let i = 0; i <= segs; i++) {
-      const a = (i / segs) * (Math.PI / 2);
-      pts.push(new THREE.Vector3(hx + closedDir * Math.cos(a) * dw, 0.09, localSwing * Math.sin(a) * dw));
-    }
-    grp.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), matSwingArc));
-    const ray = [new THREE.Vector3(hx, 0.09, 0), new THREE.Vector3(hx, 0.09, localSwing * dw)];
-    grp.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(ray), matSwingArc));
-  };
-
   sorted.forEach(d => {
     const dw = d.width || (d.type === 'double' ? 1.6 : 0.95);
     const dStart = Math.max(0.12, Math.min(len - dw - 0.12, d.pos - dw / 2));
@@ -403,9 +391,6 @@ export function addWallWithDoors(parent, x1, z1, x2, z2, h = 3.2, doors = [], ma
       pull.position.set(dStart + peekW + 0.01, 1.02, 0);
       pull.userData.noCollide = true;
       grp.add(pull);
-
-      const track = [new THREE.Vector3(dStart - 0.15, 0.09, 0), new THREE.Vector3(dEnd + 0.15, 0.09, 0)];
-      grp.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(track), matPocketLine));
     } else {
       const sd = d.swingDir || [0, 1];
       const dot = sd[0] * (-uz) + sd[1] * ux;
@@ -424,7 +409,6 @@ export function addWallWithDoors(parent, x1, z1, x2, z2, h = 3.2, doors = [], ma
         pivL.add(lfL);
         pivL.rotation.y = -localSwing * openAngle;
         grp.add(pivL);
-        addCadSwing(dStart + 0.04, halfW, 1, localSwing);
 
         const pivR = new THREE.Group();
         pivR.position.set(dEnd - 0.04, 0, 0);
@@ -436,7 +420,6 @@ export function addWallWithDoors(parent, x1, z1, x2, z2, h = 3.2, doors = [], ma
         pivR.add(lfR);
         pivR.rotation.y = localSwing * openAngle;
         grp.add(pivR);
-        addCadSwing(dEnd - 0.04, halfW, -1, localSwing);
       } else {
         const leafW = dw - 0.08;
         const isStart = (d.hinge || 'start') === 'start';
@@ -452,7 +435,6 @@ export function addWallWithDoors(parent, x1, z1, x2, z2, h = 3.2, doors = [], ma
         piv.add(lf);
         piv.rotation.y = -closedDir * localSwing * openAngle;
         grp.add(piv);
-        addCadSwing(hx, leafW, closedDir, localSwing);
       }
     }
     cursor = dEnd;
@@ -661,9 +643,24 @@ export function addBathroomFixtures(parent, x, z, hasTub = true, rotY = 0) {
   const mirrorGlow = new THREE.Mesh(new THREE.BoxGeometry(1.54, 0.04, 0.06), matWarmGlow); mirrorGlow.position.set(0, 1.92, -1.46); mirrorGlow.userData.noCollide = true; g.add(mirrorGlow);
   const sink = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.18, 0.15, 12), matPorcelain); sink.position.set(0, 0.86, -1.2); sink.userData.noCollide = true; g.add(sink);
   const faucet = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.18, 0.16), matChampagneBronze); faucet.position.set(0, 0.96, -1.36); faucet.userData.noCollide = true; g.add(faucet);
+  // Toiletries dispenser & folded vanity towel
+  const bottle = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.035, 0.16, 8), matDarkBronze); bottle.position.set(0.45, 0.90, -1.24); bottle.userData.noCollide = true; g.add(bottle);
+  const handTowel = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.06, 0.22), matBedFabric); handTowel.position.set(-0.52, 0.85, -1.20); handTowel.userData.noCollide = true; g.add(handTowel);
+  // Towel rail bar on side
+  const towelBar = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.56, 8), matChampagneBronze);
+  towelBar.rotation.z = Math.PI / 2; towelBar.position.set(-0.95, 1.15, -0.35); towelBar.userData.noCollide = true; g.add(towelBar);
+  const bathTowel = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.52, 0.05), matBedAccent);
+  bathTowel.position.set(-0.95, 0.90, -0.35); bathTowel.userData.noCollide = true; g.add(bathTowel);
+
   const toilet = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.48, 0.6), matPorcelain); toilet.position.set(-0.95, 0.24, 0.7); g.add(toilet);
   const shower = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.15, 0.06), matGlass); shower.position.set(0.9, 1.08, 0.55); g.add(shower);
   const showerFrame = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.05, 0.08), matDarkBronze); showerFrame.position.set(0.9, 2.14, 0.55); showerFrame.userData.noCollide = true; g.add(showerFrame);
+  // Rain shower riser pipe & overhead disc
+  const riser = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 1.25, 8), matChampagneBronze);
+  riser.position.set(1.22, 1.55, 1.05); riser.userData.noCollide = true; g.add(riser);
+  const rainHead = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.025, 12), matChampagneBronze);
+  rainHead.position.set(1.06, 2.16, 0.96); rainHead.userData.noCollide = true; g.add(rainHead);
+
   if (hasTub) {
     const tub = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.62, 0.6, 18), matPorcelain);
     tub.scale.set(1.3, 1, 0.82); tub.position.set(0.55, 0.31, -0.15); g.add(tub);
@@ -673,33 +670,47 @@ export function addBathroomFixtures(parent, x, z, hasTub = true, rotY = 0) {
 
 const _carBodyMatCache = new Map();
 const _carCabinMat = registerReflectiveMaterial(
-  new THREE.MeshStandardMaterial({ color: 0x161a20, roughness: 0.08, metalness: 0.88, envMapIntensity: 0.95 })
+  new THREE.MeshStandardMaterial({ color: 0x161a20, roughness: 0.08, metalness: 0.88, envMapIntensity: 1.05 })
 );
 const _carWheelMat = new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.82 });
-const _carHeadMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xeef6ff, emissiveIntensity: 0.9 });
-const _carTailMat = new THREE.MeshStandardMaterial({ color: 0xff3b30, emissive: 0xdc2626, emissiveIntensity: 0.7 });
-const _carBodyGeo = new THREE.BoxGeometry(1.9, 0.6, 4.5);
-const _carCabinGeo = new THREE.BoxGeometry(1.58, 0.5, 2.2);
-const _carHeadGeo = new THREE.BoxGeometry(1.68, 0.09, 0.06);
-const _carWheelGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.24, 10).rotateZ(Math.PI / 2);
+const _carRimMat = registerReflectiveMaterial(
+  new THREE.MeshStandardMaterial({ color: 0xcbd2da, roughness: 0.22, metalness: 0.88, envMapIntensity: 1.0 })
+);
+const _carHeadMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xeef6ff, emissiveIntensity: 0.95 });
+const _carTailMat = new THREE.MeshStandardMaterial({ color: 0xff3b30, emissive: 0xdc2626, emissiveIntensity: 0.78 });
+const _carBodyGeo = new THREE.BoxGeometry(1.94, 0.54, 4.55);
+const _carNoseGeo = new THREE.BoxGeometry(1.86, 0.30, 1.05);
+const _carCabinGeo = new THREE.BoxGeometry(1.56, 0.46, 2.05);
+const _carWingGeo = new THREE.BoxGeometry(1.76, 0.05, 0.28);
+const _carMirrorGeo = new THREE.BoxGeometry(0.18, 0.09, 0.14);
+const _carHeadGeo = new THREE.BoxGeometry(1.72, 0.08, 0.06);
+const _carWheelGeo = new THREE.CylinderGeometry(0.33, 0.33, 0.25, 12).rotateZ(Math.PI / 2);
+const _carRimGeo = new THREE.CylinderGeometry(0.20, 0.20, 0.265, 10).rotateZ(Math.PI / 2);
 
 export function createLuxuryCar(colorHex) {
   const car = new THREE.Group();
   let bodyMat = _carBodyMatCache.get(colorHex);
   if (!bodyMat) {
     bodyMat = registerReflectiveMaterial(
-      new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.18, metalness: 0.76, envMapIntensity: 0.9 })
+      new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.16, metalness: 0.78, envMapIntensity: 1.0 })
     );
     _carBodyMatCache.set(colorHex, bodyMat);
   }
-  const body = new THREE.Mesh(_carBodyGeo, bodyMat); body.position.y = 0.54; car.add(body);
-  const cabin = new THREE.Mesh(_carCabinGeo, _carCabinMat); cabin.position.set(0, 1.02, -0.15); cabin.userData.noCollide = true; car.add(cabin);
+  const body = new THREE.Mesh(_carBodyGeo, bodyMat); body.position.y = 0.52; car.add(body);
+  // Sculpted low aerodynamic front nose & subtle rear spoiler
+  const nose = new THREE.Mesh(_carNoseGeo, bodyMat); nose.position.set(0, 0.46, 2.15); nose.rotation.x = 0.16; nose.userData.noCollide = true; car.add(nose);
+  const cabin = new THREE.Mesh(_carCabinGeo, _carCabinMat); cabin.position.set(0, 0.96, -0.18); cabin.userData.noCollide = true; car.add(cabin);
+  const wing = new THREE.Mesh(_carWingGeo, _carCabinMat); wing.position.set(0, 0.88, -2.05); wing.userData.noCollide = true; car.add(wing);
+  [-1.02, 1.02].forEach((mx) => {
+    const mir = new THREE.Mesh(_carMirrorGeo, bodyMat); mir.position.set(mx, 0.84, 0.58); mir.userData.noCollide = true; car.add(mir);
+  });
   const head = new THREE.Mesh(_carHeadGeo, _carHeadMat);
-  head.position.set(0, 0.64, 2.26); head.userData.noCollide = true; car.add(head);
+  head.position.set(0, 0.56, 2.66); head.userData.noCollide = true; car.add(head);
   const tail = new THREE.Mesh(_carHeadGeo, _carTailMat);
-  tail.position.set(0, 0.66, -2.26); tail.userData.noCollide = true; car.add(tail);
-  [[-0.92, 1.35], [0.92, 1.35], [-0.92, -1.35], [0.92, -1.35]].forEach(([wx, wz]) => {
-    const w = new THREE.Mesh(_carWheelGeo, _carWheelMat); w.position.set(wx, 0.32, wz); w.userData.noCollide = true; car.add(w);
+  tail.position.set(0, 0.64, -2.29); tail.userData.noCollide = true; car.add(tail);
+  [[-0.92, 1.38], [0.92, 1.38], [-0.92, -1.35], [0.92, -1.35]].forEach(([wx, wz]) => {
+    const w = new THREE.Mesh(_carWheelGeo, _carWheelMat); w.position.set(wx, 0.33, wz); w.userData.noCollide = true; car.add(w);
+    const r = new THREE.Mesh(_carRimGeo, _carRimMat); r.position.set(wx, 0.33, wz); r.userData.noCollide = true; car.add(r);
   });
   return car;
 }

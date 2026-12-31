@@ -9,8 +9,10 @@ export const state = {
   shellCutaway: false,
   lighting: 'day',
   showLabels: true,
-  showFlows: true,
   showStaff: true,
+  estateMode: 'daily', // 'daily' | 'banquet' | 'quiet'
+  carMode: 'cruise',   // 'cruise' | 'valet_front' | 'garage_parked'
+  banquetReady: false,
 };
 
 export const planState = {

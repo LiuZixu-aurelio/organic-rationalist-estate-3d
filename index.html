@@ -14,12 +14,18 @@
   <div id="labels-layer" class="fixed inset-0 pointer-events-none overflow-hidden z-10"></div>
   <div id="staff-labels-layer" class="fixed inset-0 pointer-events-none overflow-hidden z-12"></div>
   <div id="fp-crosshair" class="hidden-fp"></div>
+  <!-- First-Person NPC Interaction Prompt (shown when aiming at staff <= 5m) -->
+  <div id="fp-interact-prompt" class="hidden fixed bottom-32 left-1/2 -translate-x-1/2 z-30 glass-panel rounded-full px-3.5 py-1.5 flex items-center gap-2 cursor-pointer border border-amber-300/40 shadow-lg hover:bg-white/10 transition"></div>
+  <!-- First-Person NPC Conversation & Dispatch Dialog Card -->
+  <div id="staff-dialog-card" class="hidden fixed bottom-32 left-1/2 -translate-x-1/2 z-40 w-[340px] max-w-[94vw] glass-panel rounded-2xl p-3.5 border border-amber-300/35 shadow-2xl"></div>
+
   <div id="fp-hud" class="hidden-fp fixed bottom-16 left-1/2 -translate-x-1/2 z-30 glass-panel rounded-2xl px-3 py-2 flex flex-col sm:flex-row items-center gap-2 text-[11px] text-gray-200 max-w-[96vw]">
     <div class="flex items-center gap-1.5 whitespace-nowrap">
       <span class="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-200 font-semibold">第一视角</span>
       <span id="fp-perf-badge" class="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 font-mono text-[10px]" title="实时帧率与GPU渲染状态">-- FPS</span>
       <button id="btn-fp-quality" class="px-1.5 py-0.5 rounded-md bg-white/10 hover:bg-sky-400/25 text-sky-200 border border-white/10 transition" title="切换画质与GPU渲染负载">画质:自动</button>
-      <span class="text-gray-300 hidden lg:inline">WASD/方向键 行走(可走螺旋楼梯/坡道) · 拖拽环视 · Shift 加速 · Q/E 蹲起 · V/ESC 退出</span>
+      <button id="btn-fp-staff" class="px-1.5 py-0.5 rounded-md bg-amber-400/20 hover:bg-amber-400/35 text-amber-100 border border-amber-300/35 transition" title="打开/关闭 18人状态管理中心 (Tab)">人员管理</button>
+      <span class="text-gray-300 hidden xl:inline">WASD 行走 · E/点击 交谈调度 · Tab 人员管理 · C 蹲起 · Shift 加速 · V/ESC 退出</span>
     </div>
     <div class="flex items-center gap-1 overflow-x-auto max-w-full">
       <button data-fp-floor="all" class="fp-floor-btn px-1.5 py-0.5 rounded-md bg-white/10 hover:bg-amber-400/25 text-amber-100">院落</button>
@@ -112,11 +118,6 @@
       </button>
     </div>
 
-    <button id="btn-toggle-flow" class="glass-pill px-2.5 py-2 rounded-xl text-xs text-emerald-300 border-emerald-400/40 hover:bg-white/10 transition flex items-center gap-1.5" title="显示/隐藏人车分流与入库动线">
-      <i data-lucide="route" class="w-3.5 h-3.5"></i>
-      <span class="hidden md:inline">人车动线</span>
-    </button>
-
     <button id="btn-toggle-labels" class="glass-pill px-2.5 py-2 rounded-xl text-xs text-amber-200 hover:bg-white/10 transition flex items-center gap-1.5" title="切换空间与房间标注">
       <i data-lucide="map-pin" class="w-3.5 h-3.5"></i>
       <span class="hidden md:inline">标注</span>
@@ -124,7 +125,7 @@
 
     <button id="btn-toggle-staff" class="glass-pill px-2.5 py-2 rounded-xl text-xs text-rose-200 border-rose-400/35 hover:bg-white/10 transition flex items-center gap-1.5" title="显示/隐藏 18 位庄园运维人员活动">
       <i data-lucide="users" class="w-3.5 h-3.5"></i>
-      <span class="hidden md:inline">人员活动</span>
+      <span class="hidden md:inline">人员显示</span>
     </button>
 
     </div>
@@ -221,23 +222,6 @@
         </div>
       </div>
 
-      <!-- Circulation Flow Legend -->
-      <div class="bg-white/[0.03] rounded-xl p-2.5 border border-white/10 space-y-1.5">
-        <div class="text-[10.5px] font-medium text-gray-400">大门人车分流 & 环院散步道图例</div>
-        <div class="flex items-center justify-between text-[11px]">
-          <span class="flex items-center gap-1.5 text-emerald-300"><span class="w-2.5 h-1 rounded-full bg-emerald-400 inline-block"></span>人行礼仪动线</span>
-          <span class="text-gray-400">人行门 → 水景步廊 → 1F</span>
-        </div>
-        <div class="flex items-center justify-between text-[11px]">
-          <span class="flex items-center gap-1.5 text-amber-300"><span class="w-2.5 h-1 rounded-full bg-amber-400 inline-block"></span>地面落客车行</span>
-          <span class="text-gray-400">车行门 → 落客环岛</span>
-        </div>
-        <div class="flex items-center justify-between text-[11px]">
-          <span class="flex items-center gap-1.5 text-sky-300"><span class="w-2.5 h-1 rounded-full bg-sky-400 inline-block"></span>车入68位地库</span>
-          <span class="text-gray-400">车行门 → 双坡道 → B1环道</span>
-        </div>
-      </div>
-
       <!-- Floor Summary Metrics -->
       <div class="grid grid-cols-3 gap-2 text-center">
         <div class="bg-white/[0.04] rounded-xl p-2 border border-white/5">
@@ -258,23 +242,10 @@
         <p id="inspector-desc" class="text-xs text-gray-300 leading-relaxed"></p>
       </div>
 
-      <!-- Door Swing CAD Legend -->
-      <div class="bg-white/[0.03] rounded-xl p-2.5 border border-white/10 space-y-1">
-        <div class="text-[10.5px] font-medium text-gray-400">室内墙体与门开向图例（建筑规范）</div>
-        <div class="flex items-center justify-between text-[10.5px]">
-          <span class="flex items-center gap-1.5 text-amber-300"><span class="w-2.5 h-2.5 rounded-tr-full border-t-2 border-r-2 border-amber-400 inline-block"></span>90°内开门弧</span>
-          <span class="text-gray-400">卧室/书房/保姆间靠墙内开</span>
-        </div>
-        <div class="flex items-center justify-between text-[10.5px]">
-          <span class="flex items-center gap-1.5 text-sky-300"><span class="w-3 h-0.5 bg-sky-400 inline-block"></span>口袋推拉门轨</span>
-          <span class="text-gray-400">紧凑卫浴/茶室防碰撞</span>
-        </div>
-      </div>
-
-      <!-- Inspector Sub-Tab: Rooms vs 18-Person Operations Team -->
+      <!-- Inspector Sub-Tab: Rooms vs Live 18-Person Staff State Manager -->
       <div class="grid grid-cols-2 gap-1.5 bg-white/[0.04] p-1 rounded-xl border border-white/10">
         <button id="tab-rooms" class="px-2 py-1 rounded-lg text-[11px] font-medium bg-amber-400/20 text-amber-200 border border-amber-400/40 transition">空间面积清单</button>
-        <button id="tab-staff" class="px-2 py-1 rounded-lg text-[11px] font-medium text-gray-300 hover:text-white border border-transparent transition">庄园运营(18人)</button>
+        <button id="tab-staff" class="px-2 py-1 rounded-lg text-[11px] font-medium text-gray-300 hover:text-white border border-transparent transition">人员管理(18人)</button>
       </div>
 
       <div id="panel-rooms-wrap">
@@ -282,38 +253,7 @@
         <ul id="inspector-rooms" class="space-y-1.5 text-xs"></ul>
       </div>
 
-      <div id="panel-staff-wrap" class="hidden space-y-2">
-        <div class="flex items-center justify-between">
-          <span class="text-[11px] font-medium text-amber-200">庄园运营人员配置（共 18 人）</span>
-          <span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">住家8 · 走班10</span>
-        </div>
-        <div class="space-y-1.5 text-[11px]">
-          <div class="bg-white/[0.04] rounded-lg p-2 border border-white/5">
-            <div class="flex justify-between font-medium text-white"><span>1. 总管家与行政管理</span><span class="text-amber-300">2 人</span></div>
-            <div class="text-[10px] text-gray-400 mt-0.5">总管家1（住家统筹全园与预算）+ 副管家/生活助理1（走班，藏品酒窖与采购）</div>
-          </div>
-          <div class="bg-white/[0.04] rounded-lg p-2 border border-white/5">
-            <div class="flex justify-between font-medium text-white"><span>2. 室内家政与照护</span><span class="text-amber-300">6 人</span></div>
-            <div class="text-[10px] text-gray-400 mt-0.5">1F保姆2（住1F双14.4㎡间，顾1-3F与长辈）+ 高区保姆2（轮值4F/5F 14.4㎡间）+ 深度保洁2（走班，顾5000㎡+B2）</div>
-          </div>
-          <div class="bg-white/[0.04] rounded-lg p-2 border border-white/5">
-            <div class="flex justify-between font-medium text-white"><span>3. 私宴餐饮团队</span><span class="text-amber-300">2 人</span></div>
-            <div class="text-[10px] text-gray-400 mt-0.5">主厨1（中西双厨日常及宴会）+ 帮厨/茶艺水吧员1（走班，早餐/茶室/备餐）</div>
-          </div>
-          <div class="bg-white/[0.04] rounded-lg p-2 border border-white/5">
-            <div class="flex justify-between font-medium text-white"><span>4. 专职车队与地库</span><span class="text-amber-300">2 人</span></div>
-            <div class="text-[10px] text-gray-400 mt-0.5">专职司机2（住B1 15.2㎡宿舍，双班接送 + 68车位维保、洗车与超充调度）</div>
-          </div>
-          <div class="bg-white/[0.04] rounded-lg p-2 border border-white/5">
-            <div class="flex justify-between font-medium text-white"><span>5. 24H 安保与中控</span><span class="text-amber-300">3 人</span></div>
-            <div class="text-[10px] text-gray-400 mt-0.5">安保队长1 + 安保员2（三班倒，住B1 15.2㎡宿舍轮换，守南大门分流与B1中控室）</div>
-          </div>
-          <div class="bg-white/[0.04] rounded-lg p-2 border border-white/5">
-            <div class="flex justify-between font-medium text-white"><span>6. 园林与机电工程</span><span class="text-amber-300">3 人</span></div>
-            <div class="text-[10px] text-gray-400 mt-0.5">园艺师2（走班，维护10,000㎡草坪/中式竹石池/4F双微院）+ 机电暖通工程师1（泳池水处理/新风光伏/超充）</div>
-          </div>
-        </div>
-      </div>
+      <div id="panel-staff-wrap" class="hidden space-y-2.5"></div>
     </div>
   </aside>
 
@@ -327,7 +267,7 @@
         <i data-lucide="trees" class="w-3.5 h-3.5"></i>中式曲径园林
       </button>
       <button data-cam="gate" class="cam-btn px-3 py-1.5 rounded-xl text-xs whitespace-nowrap text-gray-300 transition hover:bg-white/10 flex items-center gap-1.5">
-        <i data-lucide="route" class="w-3.5 h-3.5"></i>大门人车动线
+        <i data-lucide="home" class="w-3.5 h-3.5"></i>礼仪南大门
       </button>
       <button data-cam="front" class="cam-btn px-3 py-1.5 rounded-xl text-xs whitespace-nowrap text-gray-300 transition hover:bg-white/10 flex items-center gap-1.5">
         <i data-lucide="home" class="w-3.5 h-3.5"></i>五层立面

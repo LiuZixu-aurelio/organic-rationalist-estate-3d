@@ -518,7 +518,12 @@ function matBedFabricFallback() { return matSofa; }
  */
 export function addFloorCeilingLights(parent, ceilY, bounds = { xMin: -18, xMax: 18, zMin: -10.8, zMax: 10.8 }) {
   const { xMin, xMax, zMin, zMax } = bounds;
-  // Grid of recessed warm downlights (skip central stairwell hole r < 3.4)
+  const cx = (xMin + xMax) * 0.5;
+  const czMid = (zMin + zMax) * 0.5;
+  const spanX = (xMax - xMin) * 0.80;
+  const spanZ = (zMax - zMin) * 0.82;
+
+  // Grid of recessed warm downlights (skip central stairwell hole r < 3.5)
   for (let x = xMin + 2.5; x <= xMax - 2.0; x += 5.4) {
     for (let z = zMin + 2.4; z <= zMax - 2.0; z += 5.2) {
       if (Math.hypot(x, z) < 3.5) continue;
@@ -526,12 +531,87 @@ export function addFloorCeilingLights(parent, ceilY, bounds = { xMin: -18, xMax:
       cyl(parent, 0.095, 0.095, 0.035, 10, x, ceilY - 0.025, z, matCoveLight, true);
     }
   }
-  // Linear architectural ceiling cove glow strips running east-west along main galleries
-  const span = (xMax - xMin) * 0.78;
-  const cx = (xMin + xMax) * 0.5;
+  // Linear architectural ceiling cove glow strips + sleek matte-black linear HVAC diffusers
   [-4.4, 4.4].forEach((cz) => {
-    box(parent, span, 0.03, 0.08, cx, ceilY - 0.03, cz, matCoveLight, true);
+    box(parent, spanX, 0.03, 0.08, cx, ceilY - 0.03, cz, matCoveLight, true);
+    // Minimalist black linear AC supply slots flanking the cove strip
+    box(parent, 2.6, 0.035, 0.12, cx - 7.5, ceilY - 0.02, cz + (cz > 0 ? 1.8 : -1.8), matBlackSteel, true);
+    box(parent, 2.6, 0.035, 0.12, cx + 7.5, ceilY - 0.02, cz + (cz > 0 ? 1.8 : -1.8), matBlackSteel, true);
   });
+  // Subtle perimeter curtain-box / dropped ceiling cornice trim along N/S & E/W facades
+  box(parent, spanX + 3.2, 0.14, 0.24, cx, ceilY - 0.07, zMin - 0.45, matTravertine, true);
+  box(parent, spanX + 3.2, 0.14, 0.24, cx, ceilY - 0.07, zMax + 0.45, matTravertine, true);
+  box(parent, 0.24, 0.14, spanZ + 2.4, xMin - 0.45, ceilY - 0.07, czMid, matTravertine, true);
+  box(parent, 0.24, 0.14, spanZ + 2.4, xMax + 0.45, ceilY - 0.07, czMid, matTravertine, true);
+}
+
+/**
+ * Floor-to-ceiling sheer linen architectural curtain panels framing exterior glass walls.
+ */
+export function addWindowDrapery(parent, x, z, width = 1.15, h = 3.1, rotY = 0, yBase = 0.44) {
+  const g = new THREE.Group();
+  g.position.set(x, yBase, z);
+  g.rotation.y = rotY;
+  // Soft pleated vertical drapery folds
+  const folds = 4;
+  const fw = width / folds;
+  for (let i = 0; i < folds; i++) {
+    const fx = -width * 0.5 + (i + 0.5) * fw;
+    const fz = (i % 2 === 0 ? 0.03 : -0.03);
+    box(g, fw * 1.12, h, 0.06, fx, h * 0.5, fz, matLinenCurtain, true);
+  }
+  parent.add(g);
+}
+
+/**
+ * Closet hanging garment rail with stylized tailored wardrobe silhouettes.
+ */
+export function addClosetGarmentRack(parent, x, z, length = 3.2, rotY = 0, yBase = 0.44) {
+  const g = new THREE.Group();
+  g.position.set(x, yBase, z);
+  g.rotation.y = rotY;
+  cyl(g, 0.015, 0.015, length, 8, 0, 1.88, 0, matChampagneBronze, true).rotation.z = Math.PI / 2;
+  const garmentMats = [matSofa, matBlackSteel, matVelvet, matBedAccent, matLeather];
+  const count = Math.max(4, Math.floor(length / 0.28));
+  for (let i = 0; i < count; i++) {
+    const gx = -length * 0.44 + (i / Math.max(1, count - 1)) * length * 0.88;
+    const gh = 0.82 + (i % 3) * 0.14;
+    box(g, 0.08, gh, 0.42, gx, 1.84 - gh * 0.5, 0, garmentMats[i % garmentMats.length], true);
+  }
+  parent.add(g);
+}
+
+/**
+ * Dynamic 1F Gala Banquet Table Setup (toggled live via Chef interaction or Banquet Estate Mode!).
+ */
+export function createBanquetGalaGroup(parent, x = 5.4, z = -8.2, yTop = 1.24) {
+  const gala = new THREE.Group();
+  gala.position.set(x, yTop, z);
+  gala.userData.dynamic = true;
+  gala.visible = false;
+
+  // Champagne-gold silk runner
+  box(gala, 4.1, 0.015, 0.44, 0, 0.008, 0, matChampagneBronze, true);
+  // 3 glowing brass candelabras along centerpiece
+  [-1.35, 0, 1.35].forEach((cx) => {
+    cyl(gala, 0.08, 0.10, 0.03, 10, cx, 0.025, 0, matChampagneBronze, true);
+    cyl(gala, 0.018, 0.022, 0.28, 8, cx, 0.17, 0, matChampagneBronze, true);
+    cyl(gala, 0.024, 0.024, 0.12, 8, cx, 0.36, 0, matPorcelain, true);
+    const flame = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), matWarmGlow);
+    flame.position.set(cx, 0.45, 0);
+    flame.userData.noCollide = true;
+    gala.add(flame);
+  });
+  // 10 formal place settings (porcelain charger plates + wine goblets)
+  for (let i = 0; i < 5; i++) {
+    const px = -1.6 + i * 0.8;
+    [-0.48, 0.48].forEach((pz) => {
+      cyl(gala, 0.15, 0.13, 0.022, 12, px, 0.016, pz, matPorcelain, true);
+      cyl(gala, 0.038, 0.028, 0.14, 8, px + 0.16, 0.08, pz * 0.72, matGlass, true);
+    });
+  }
+  parent.add(gala);
+  return gala;
 }
 
 /**
