@@ -7,9 +7,8 @@ import { FLOOR_INFO } from '../data/floorMetadata.js';
 import { exteriorShellMeshes } from '../core/materials.js';
 import { floorGroups, floorBaseY, floorOrder } from '../world/buildingHelpers.js';
 import { orbit, CAM_PRESETS } from '../controls/orbitControls.js';
-import { renderPlanView } from './planView.js';
 
-export function initHud({ onFpTeleport } = {}) {
+export function initHud({ onFpTeleport, onRenderPlanView } = {}) {
   const sliderExplode = document.getElementById('slider-explode'), valExplode = document.getElementById('val-explode');
   const sliderGround = document.getElementById('slider-ground'), valGround = document.getElementById('val-ground');
 
@@ -63,7 +62,7 @@ export function initHud({ onFpTeleport } = {}) {
       return;
     }
     syncFloorUi(floorKey);
-    if (typeof planState !== 'undefined' && planState.active) renderPlanView(floorKey);
+    if (typeof planState !== 'undefined' && planState.active && onRenderPlanView) onRenderPlanView(floorKey);
     if (floorKey === 'all') {
       floorOrder.forEach(k => { floorGroups[k].visible = true; });
       setShellCutaway(false); setGroundTransparency(0);
@@ -172,7 +171,7 @@ export function initHud({ onFpTeleport } = {}) {
 
   document.getElementById('btn-toggle-labels').addEventListener('click', (e) => {
     state.showLabels = !state.showLabels;
-    if (typeof planState !== 'undefined' && planState.active) renderPlanView(state.activeFloor);
+    if (typeof planState !== 'undefined' && planState.active && onRenderPlanView) onRenderPlanView(state.activeFloor);
     e.currentTarget.classList.toggle('text-amber-200', state.showLabels); e.currentTarget.classList.toggle('text-gray-400', !state.showLabels);
   });
   const inspectorEl = document.getElementById('inspector-panel');

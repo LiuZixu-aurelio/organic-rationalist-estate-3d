@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { scene, camera, requestShadowUpdate } from './scene.js';
+import { scene, camera, gpuInfo, requestShadowUpdate } from './scene.js';
 import { state, fpState } from './state.js';
 import { applyEnvironmentMap, updateSkyDomeUniforms } from './environment.js';
 import { setPostProcessingMode } from './postprocess.js';
@@ -7,7 +7,7 @@ import { hemiLight, sunLight, fillLight, nightPointLights, setSunDirectionOffset
 import { matWarmGlow, matCoveLight } from './materials.js';
 import { groundMaterials } from '../world/courtyard.js';
 
-// Single draw-call pure GPU ShaderMaterial outdoor rain streaks (0 per-frame JS loop, 0 buffer upload!)
+// Single draw-call pure GPU outdoor rain streaks (TSL on WebGPU, GLSL on WebGL2 — 0 JS loop!)
 const RAIN_COUNT = 720;
 let _rainLines = null;
 let _rainUniforms = null;
@@ -41,8 +41,7 @@ const _NIGHT_GND = new THREE.Color(0x0b1019);
 const _RAIN_TINT = new THREE.Color(0x7c8b99);
 const _MIST_TINT = new THREE.Color(0xd5e2e6);
 
-function buildRainSystem() {
-  if (_rainLines) return _rainLines;
+function createRainGeometry() {
   const positions = new Float32Array(RAIN_COUNT * 2 * 3);
   const meta = new Float32Array(RAIN_COUNT * 2 * 3); // (speed, len, isTail)
 
@@ -63,15 +62,21 @@ function buildRainSystem() {
 
     meta[i0] = speed;
     meta[i0 + 1] = len;
-    meta[i0 + 2] = 0.0; // head
+    meta[i0 + 2] = 0.0;
     meta[i0 + 3] = speed;
     meta[i0 + 4] = len;
-    meta[i0 + 5] = 1.0; // tail
+    meta[i0 + 5] = 1.0;
   }
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geo.setAttribute('aMeta', new THREE.BufferAttribute(meta, 3));
+  return geo;
+}
+
+function buildRainSystem() {
+  if (_rainLines) return _rainLines;
+  const geo = createRainGeometry();
 
   _rainUniforms = {
     uTime: { value: 0.0 },
@@ -80,45 +85,83 @@ function buildRainSystem() {
     uOpacity: { value: 0.42 },
   };
 
-  const mat = new THREE.ShaderMaterial({
-    uniforms: _rainUniforms,
-    vertexShader: /* glsl */ `
-      attribute vec3 aMeta;
-      uniform float uTime;
-      uniform vec3 uCenter;
-      varying float vFade;
-      void main() {
-        float speed = aMeta.x;
-        float len = aMeta.y;
-        float isTail = aMeta.z;
+  let mat;
+  if (gpuInfo.backend === 'WebGPU') {
+    // WebGPU-compatible rain material (upgraded asynchronously to TSL NodeMaterial if available)
+    mat = new THREE.LineBasicMaterial({ color: 0xd0e6f5, transparent: true, opacity: 0.42, depthWrite: false });
+    Promise.all([import('three/webgpu'), import('three/tsl')]).then(([wg, tsl]) => {
+      if (!_rainLines) return;
+      const uTime = tsl.uniform(0.0);
+      const uCenter = tsl.uniform(new THREE.Vector3(0, 0, 0));
+      const aMeta = tsl.attribute('aMeta', 'vec3');
+      const pos = tsl.positionLocal;
+      const speed = aMeta.x;
+      const len = aMeta.y;
+      const isTail = aMeta.z;
+      const ry = tsl.mod(pos.y.sub(uTime.mul(speed)), 24.0);
+      const wxRaw = uCenter.x.add(pos.x);
+      const wy = uCenter.y.add(ry);
+      const wz = uCenter.z.add(pos.z);
+      const inside = tsl.step(wy, 20.6)
+        .mul(tsl.step(tsl.abs(wxRaw), 20.8))
+        .mul(tsl.step(-14.8, wz))
+        .mul(tsl.step(wz, 11.8));
+      const shift = tsl.mix(-21.5, 21.5, tsl.step(0.0, wxRaw));
+      const wx = wxRaw.add(shift.mul(inside));
+      const nMat = new wg.LineBasicNodeMaterial({
+        color: 0xd0e6f5,
+        transparent: true,
+        opacity: 0.42,
+        depthWrite: false,
+      });
+      nMat.positionNode = tsl.vec3(
+        wx.sub(isTail.mul(0.08)),
+        wy.sub(len.mul(isTail)),
+        wz.add(isTail.mul(0.05))
+      );
+      _rainLines.material = nMat;
+      _rainUniforms = { uTime, uCenter };
+    }).catch(() => {});
+  } else {
+    mat = new THREE.ShaderMaterial({
+      uniforms: _rainUniforms,
+      vertexShader: /* glsl */ `
+        attribute vec3 aMeta;
+        uniform float uTime;
+        uniform vec3 uCenter;
+        varying float vFade;
+        void main() {
+          float speed = aMeta.x;
+          float len = aMeta.y;
+          float isTail = aMeta.z;
 
-        float h = 24.0;
-        float ry = mod(position.y - uTime * speed, h);
-        float wx = uCenter.x + position.x;
-        float wy = uCenter.y + ry;
-        float wz = uCenter.z + position.z;
+          float h = 24.0;
+          float ry = mod(position.y - uTime * speed, h);
+          float wx = uCenter.x + position.x;
+          float wy = uCenter.y + ry;
+          float wz = uCenter.z + position.z;
 
-        // Strict GPU architectural roof clipping: shift drops inside villa footprint outside glass facade
-        if (wy < 20.6 && abs(wx) < 20.8 && wz > -14.8 && wz < 11.8) {
-          wx += (wx >= 0.0 ? 21.5 : -21.5);
+          if (wy < 20.6 && abs(wx) < 20.8 && wz > -14.8 && wz < 11.8) {
+            wx += (wx >= 0.0 ? 21.5 : -21.5);
+          }
+
+          vec3 wp = vec3(wx - 0.08 * isTail, wy - len * isTail, wz + 0.05 * isTail);
+          vFade = mix(1.0, 0.35, isTail);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(wp, 1.0);
         }
-
-        vec3 wp = vec3(wx - 0.08 * isTail, wy - len * isTail, wz + 0.05 * isTail);
-        vFade = mix(1.0, 0.35, isTail);
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(wp, 1.0);
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform vec3 uColor;
-      uniform float uOpacity;
-      varying float vFade;
-      void main() {
-        gl_FragColor = vec4(uColor, uOpacity * vFade);
-      }
-    `,
-    transparent: true,
-    depthWrite: false,
-  });
+      `,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uColor;
+        uniform float uOpacity;
+        varying float vFade;
+        void main() {
+          gl_FragColor = vec4(uColor, uOpacity * vFade);
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+    });
+  }
 
   _rainLines = new THREE.LineSegments(geo, mat);
   _rainLines.frustumCulled = false;
@@ -235,9 +278,9 @@ export function applyTimeOfDay(hour, { updateShadows = true } = {}) {
 
   const weatherDim = state.weather === 'rain' ? 0.62 : (state.weather === 'mist' ? 0.82 : 1.0);
   sunLight.color.copy(_cSunTint);
-  sunLight.intensity = (0.30 + dayFactor * 0.98) * weatherDim;
-  hemiLight.intensity = (0.24 + dayFactor * 0.34) * (state.weather === 'rain' ? 0.88 : 1.0);
-  fillLight.intensity = (0.14 + dayFactor * 0.16) * weatherDim;
+  sunLight.intensity = (0.45 + dayFactor * 1.85) * weatherDim;
+  hemiLight.intensity = (0.36 + dayFactor * 0.52) * (state.weather === 'rain' ? 0.88 : 1.0);
+  fillLight.intensity = (0.20 + dayFactor * 0.28) * weatherDim;
 
   // Interior architectural warm lights glow cozy as evening falls!
   const warmBoost = 0.50 + nightFactor * 1.35 + twilightFactor * 0.55;

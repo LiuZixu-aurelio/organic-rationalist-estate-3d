@@ -1,11 +1,12 @@
 import * as THREE from 'three';
-import { renderer, scene } from './scene.js';
+import { renderer, scene, gpuInfo } from './scene.js';
 
 const _envCache = new Map();
 const _reflectiveMaterials = new Set();
 let _pmremGenerator = null;
 let _currentMode = 'day';
 let _skyDome = null;
+let _tslUniforms = null;
 
 const ENV_PALETTES = {
   day: {
@@ -73,10 +74,10 @@ const ENV_PALETTES = {
   },
 };
 
-function ensureSkyDome() {
+function ensureSkyDomeGlsl() {
   if (_skyDome) return _skyDome;
   const p = ENV_PALETTES.day;
-  const skyGeo = new THREE.SphereGeometry(285, 28, 18);
+  const skyGeo = new THREE.SphereGeometry(370, 28, 18);
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
@@ -153,11 +154,9 @@ function ensureSkyDome() {
           col = mix(uHorizonColor, uGroundColor, smoothstep(0.0, -0.35, h));
         }
 
-        // Solar / Lunar atmospheric scattering glow
         float sunDot = max(dot(d, normalize(uSunDir)), 0.0);
         col += uSunTint * (pow(sunDot, 16.0) * uSunGlow * 0.45 + pow(sunDot, 220.0) * uSunGlow * 1.15);
 
-        // Drifting high-altitude procedural clouds
         if (h > 0.03 && uCloudOpacity > 0.01) {
           vec2 cloudUv = (d.xz / (h + 0.18)) * 0.95 + vec2(uTime * 0.0085, uTime * 0.0032);
           float cVal = fbmClouds(cloudUv);
@@ -166,7 +165,6 @@ function ensureSkyDome() {
           col = mix(col, litCloud, clamp(cloudMask, 0.0, 0.85));
         }
 
-        // Crisp twinkling starfield at dusk/night
         if (h > 0.06 && uStarOpacity > 0.01) {
           vec2 starGrid = floor(vec2(atan(d.z, d.x) * 42.0, asin(clamp(h, -1.0, 1.0)) * 58.0));
           float rnd = hash21(starGrid);
@@ -190,19 +188,101 @@ function ensureSkyDome() {
   return _skyDome;
 }
 
+async function ensureSkyDomeWebGpu() {
+  if (_skyDome) return _skyDome;
+  try {
+    const webgpu = await import('three/webgpu');
+    const tsl = await import('three/tsl');
+    const p = ENV_PALETTES.day;
+
+    const uTopColor = tsl.uniform(new THREE.Color(p.skyTop));
+    const uMidColor = tsl.uniform(new THREE.Color(p.skyMid));
+    const uHorizonColor = tsl.uniform(new THREE.Color(p.skyHorizon));
+    const uGroundColor = tsl.uniform(new THREE.Color(p.skyGround));
+    const uSunDir = tsl.uniform(p.sunDir.clone());
+    const uSunTint = tsl.uniform(new THREE.Color(p.sunTint));
+    const uSunGlow = tsl.uniform(p.sunGlow);
+    const uCloudTint = tsl.uniform(new THREE.Color(p.cloudTint));
+    const uCloudOpacity = tsl.uniform(p.cloudOpacity);
+    const uStarOpacity = tsl.uniform(p.starOpacity);
+    const uTime = tsl.uniform(0.0);
+
+    _tslUniforms = {
+      uTopColor, uMidColor, uHorizonColor, uGroundColor,
+      uSunDir, uSunTint, uSunGlow, uCloudTint, uCloudOpacity, uStarOpacity, uTime,
+    };
+
+    const dir = tsl.normalize(tsl.positionLocal);
+    const h = dir.y;
+    const t1 = tsl.smoothstep(0.0, 0.26, h);
+    const t2 = tsl.smoothstep(0.22, 0.88, h);
+    const upperSky = tsl.mix(tsl.mix(uHorizonColor, uMidColor, t1), uTopColor, t2);
+    const lowerSky = tsl.mix(uHorizonColor, uGroundColor, tsl.smoothstep(0.0, -0.35, h));
+    const baseSky = tsl.mix(lowerSky, upperSky, tsl.step(0.0, h));
+
+    const sunDot = tsl.max(tsl.dot(dir, tsl.normalize(uSunDir)), 0.0);
+    const sunHalo = uSunTint.mul(
+      tsl.pow(sunDot, 16.0).mul(uSunGlow).mul(0.45)
+        .add(tsl.pow(sunDot, 220.0).mul(uSunGlow).mul(1.15))
+    );
+
+    // Lightweight procedural WGSL drifting cloud veil
+    const cloudUv = dir.xz.div(tsl.max(h, 0.04).add(0.18)).mul(1.65);
+    const c1 = tsl.sin(cloudUv.x.add(uTime.mul(0.08))).mul(tsl.cos(cloudUv.y.sub(uTime.mul(0.04))));
+    const c2 = tsl.sin(cloudUv.x.mul(2.3).sub(cloudUv.y.mul(1.7)).add(uTime.mul(0.11)));
+    const cloudVal = c1.mul(0.55).add(c2.mul(0.45)).mul(0.5).add(0.5);
+    const cloudMask = tsl.smoothstep(0.54, 0.86, cloudVal).mul(tsl.smoothstep(0.04, 0.24, h)).mul(uCloudOpacity);
+    const skyWithClouds = tsl.mix(baseSky.add(sunHalo), uCloudTint, tsl.clamp(cloudMask, 0.0, 0.82));
+
+    // Subtle WGSL twinkling starfield at night
+    const starGrid = tsl.floor(dir.xz.mul(90.0));
+    const starHash = tsl.fract(tsl.sin(tsl.dot(starGrid, tsl.vec2(12.9898, 78.233))).mul(43758.5453));
+    const starMask = tsl.step(0.985, starHash).mul(tsl.smoothstep(0.08, 0.35, h)).mul(uStarOpacity);
+    const finalCol = skyWithClouds.add(tsl.vec3(0.86, 0.92, 1.0).mul(starMask).mul(0.85));
+
+    const skyMat = new webgpu.MeshBasicNodeMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+    });
+    skyMat.colorNode = finalCol;
+
+    const skyGeo = new THREE.SphereGeometry(370, 28, 18);
+    _skyDome = new THREE.Mesh(skyGeo, skyMat);
+    _skyDome.frustumCulled = false;
+    _skyDome.renderOrder = -100;
+    _skyDome.userData.noCollide = true;
+    _skyDome.userData.dynamic = true;
+    scene.add(_skyDome);
+    return _skyDome;
+  } catch {
+    return ensureSkyDomeGlsl();
+  }
+}
+
+export async function initEnvironment() {
+  if (gpuInfo.backend === 'WebGPU') {
+    await ensureSkyDomeWebGpu();
+  } else {
+    ensureSkyDomeGlsl();
+  }
+  applyEnvironmentMap(_currentMode);
+}
+
 export function syncSkyDomeToCamera(camPos, t = 0) {
   if (_skyDome) {
     if (camPos) _skyDome.position.copy(camPos);
-    if (_skyDome.material && _skyDome.material.uniforms) {
+    if (_tslUniforms) {
+      _tslUniforms.uTime.value = t;
+    } else if (_skyDome.material && _skyDome.material.uniforms) {
       _skyDome.material.uniforms.uTime.value = t;
     }
   }
 }
 
 export function updateSkyDomeUniforms(params) {
-  const dome = ensureSkyDome();
-  if (!dome || !dome.material || !dome.material.uniforms) return;
-  const u = dome.material.uniforms;
+  const u = _tslUniforms || (_skyDome && _skyDome.material && _skyDome.material.uniforms);
+  if (!u) return;
   if (params.topColor) u.uTopColor.value.copy(params.topColor);
   if (params.midColor) u.uMidColor.value.copy(params.midColor);
   if (params.horizonColor) u.uHorizonColor.value.copy(params.horizonColor);
@@ -254,7 +334,7 @@ function buildEquirectSkyTexture(mode) {
 
   const tex = new THREE.CanvasTexture(c);
   tex.mapping = THREE.EquirectangularReflectionMapping;
-  tex.encoding = THREE.LinearEncoding;
+  tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
@@ -273,9 +353,8 @@ export function applyEnvironmentMap(mode = 'day') {
   _currentMode = mode;
   const p = ENV_PALETTES[mode] || ENV_PALETTES.day;
 
-  const dome = ensureSkyDome();
-  if (dome && dome.material && dome.material.uniforms) {
-    const u = dome.material.uniforms;
+  const u = _tslUniforms || (_skyDome && _skyDome.material && _skyDome.material.uniforms);
+  if (u) {
     u.uTopColor.value.setHex(p.skyTop);
     u.uMidColor.value.setHex(p.skyMid);
     u.uHorizonColor.value.setHex(p.skyHorizon);
@@ -288,17 +367,25 @@ export function applyEnvironmentMap(mode = 'day') {
     u.uStarOpacity.value = p.starOpacity;
   }
 
-  if (!_pmremGenerator) {
-    _pmremGenerator = new THREE.PMREMGenerator(renderer);
-    _pmremGenerator.compileEquirectangularShader();
-  }
+  if (!renderer) return;
+
   let target = _envCache.get(mode);
   if (!target) {
     const equirect = buildEquirectSkyTexture(mode);
-    target = _pmremGenerator.fromEquirectangular(equirect);
-    equirect.dispose();
+    if (renderer.isWebGPURenderer) {
+      // Native WebGPU IBL uses equirectangular texture directly via scene.environment
+      target = { texture: equirect };
+    } else {
+      if (!_pmremGenerator) {
+        _pmremGenerator = new THREE.PMREMGenerator(renderer);
+        _pmremGenerator.compileEquirectangularShader();
+      }
+      target = _pmremGenerator.fromEquirectangular(equirect);
+      equirect.dispose();
+    }
     _envCache.set(mode, target);
   }
+  scene.environment = target.texture;
   _reflectiveMaterials.forEach((mat) => {
     if (mat.envMap !== target.texture) {
       mat.envMap = target.texture;

@@ -41,8 +41,13 @@ const btnFpQuality = typeof document !== 'undefined' ? document.getElementById('
 const btnFpStaff = typeof document !== 'undefined' ? document.getElementById('btn-fp-staff') : null;
 const fpPerfBadge = typeof document !== 'undefined' ? document.getElementById('fp-perf-badge') : null;
 
-const QUALITY_ORDER = ['auto', 'performance', 'high'];
-const QUALITY_LABELS = { auto: '画质:自动', performance: '画质:极速', high: '画质:高清' };
+const QUALITY_ORDER = ['balanced', 'performance', 'high', 'cinematic'];
+const QUALITY_LABELS = {
+  balanced: '画质:均衡',
+  performance: '画质:极速60',
+  high: '画质:高清',
+  cinematic: '画质:GTA电影',
+};
 
 // Reusable scratch vectors & physics state (zero per-frame GC allocations)
 const _forward = new THREE.Vector3();
@@ -102,17 +107,17 @@ function detectFloorFromPosition(x, feetY, z) {
 function syncQualityButton() {
   if (!btnFpQuality) return;
   const q = getQualityProfile();
-  btnFpQuality.textContent = QUALITY_LABELS[q] || '画质:自动';
-  btnFpQuality.title = `当前渲染器: ${gpuInfo.renderer}${gpuInfo.isSoftware ? '（软件渲染，建议在浏览器设置开启硬件加速）' : ''}`;
+  btnFpQuality.textContent = QUALITY_LABELS[q] || '画质:均衡';
+  btnFpQuality.title = `当前后端: ${gpuInfo.backend} · ${gpuInfo.renderer}${gpuInfo.isSoftware ? '（软件渲染，建议在浏览器设置开启硬件加速）' : ''}`;
 }
 
 export function updateFpPerfBadge(fps, drawCalls) {
   if (!fpPerfBadge || !fpState.active) return;
-  const modeTag = gpuInfo.isSoftware ? '软渲染' : 'GPU';
+  const modeTag = gpuInfo.backend || (gpuInfo.isSoftware ? 'SoftGL' : 'WebGL2');
   fpPerfBadge.textContent = `${Math.round(fps)} FPS · ${drawCalls}DC · ${modeTag}`;
-  fpPerfBadge.classList.toggle('text-emerald-300', fps >= 45);
-  fpPerfBadge.classList.toggle('text-amber-300', fps >= 25 && fps < 45);
-  fpPerfBadge.classList.toggle('text-rose-300', fps < 25);
+  fpPerfBadge.classList.toggle('text-emerald-300', fps >= 48);
+  fpPerfBadge.classList.toggle('text-amber-300', fps >= 28 && fps < 48);
+  fpPerfBadge.classList.toggle('text-rose-300', fps < 28);
 }
 
 export function teleportFpToFloor(floorKey) {

@@ -10,14 +10,74 @@ let _driveSpeedEl = null;
 let _driveGearEl = null;
 let _driveModeEl = null;
 let _headlight = null;
+let _cockpitGroup = null;
+let _steeringWheel = null;
 let _passengerU = 0.08;
 
 function ensureHeadlight() {
   if (_headlight) return _headlight;
-  _headlight = new THREE.PointLight(0xeef6ff, 0, 26, 1.5);
+  _headlight = new THREE.PointLight(0xeef6ff, 0, 28, 1.35);
   _headlight.visible = false;
   scene.add(_headlight);
   return _headlight;
+}
+
+function ensureCockpit() {
+  if (_cockpitGroup) return _cockpitGroup;
+  const g = new THREE.Group();
+  g.userData.dynamic = true;
+  g.userData.noCollide = true;
+
+  const matDash = new THREE.MeshStandardMaterial({ color: 0x161920, roughness: 0.65, metalness: 0.25 });
+  const matTrim = new THREE.MeshStandardMaterial({ color: 0xd8b57c, roughness: 0.28, metalness: 0.8 });
+  const matGauge = new THREE.MeshStandardMaterial({ color: 0x0b1526, emissive: 0x38bdf8, emissiveIntensity: 0.85, roughness: 0.2 });
+
+  // Matte-carbon dashboard & central infotainment screen
+  const dash = new THREE.Mesh(new THREE.BoxGeometry(1.44, 0.22, 0.42), matDash);
+  dash.position.set(0, 0.90, 0.64);
+  g.add(dash);
+
+  const cluster = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.12, 0.03), matGauge);
+  cluster.position.set(0.36, 1.03, 0.66);
+  cluster.rotation.x = -0.22;
+  g.add(cluster);
+
+  const centerDisp = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.15, 0.03), matGauge);
+  centerDisp.position.set(0.0, 1.02, 0.64);
+  centerDisp.rotation.x = -0.18;
+  g.add(centerDisp);
+
+  // Sport flat-bottom steering wheel (rotates live with steering input!)
+  const wheelGrp = new THREE.Group();
+  wheelGrp.position.set(0.36, 0.98, 0.48);
+  wheelGrp.rotation.x = 0.28;
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.019, 8, 22), matDash);
+  wheelGrp.add(rim);
+  const topMark = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.032, 0.026), matTrim);
+  topMark.position.set(0, 0.165, 0);
+  wheelGrp.add(topMark);
+  const spokeH = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.026, 0.022), matTrim);
+  wheelGrp.add(spokeH);
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.03, 12).rotateX(Math.PI / 2), matDash);
+  wheelGrp.add(hub);
+  g.add(wheelGrp);
+  _steeringWheel = wheelGrp;
+
+  // Slim A-pillars & top rearview mirror
+  [-0.72, 0.72].forEach((ax) => {
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.56, 0.065), matDash);
+    pillar.position.set(ax, 1.18, 0.56);
+    pillar.rotation.x = -0.58;
+    g.add(pillar);
+  });
+  const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.06, 0.03), matDash);
+  mirror.position.set(0, 1.38, 0.36);
+  g.add(mirror);
+
+  g.visible = false;
+  cruisingCar.add(g);
+  _cockpitGroup = g;
+  return g;
 }
 
 export function initDriving() {
@@ -74,7 +134,10 @@ export function enterVehicle(mode = 'driver') {
 
   const hl = ensureHeadlight();
   hl.visible = true;
-  hl.intensity = 1.6;
+  hl.intensity = 2.6;
+
+  const cockpit = ensureCockpit();
+  cockpit.visible = mode === 'driver';
 
   if (_driveHudEl) _driveHudEl.classList.remove('hidden');
 }
@@ -99,6 +162,7 @@ export function exitVehicle() {
     _headlight.visible = false;
     _headlight.intensity = 0;
   }
+  if (_cockpitGroup) _cockpitGroup.visible = false;
   if (_driveHudEl) _driveHudEl.classList.add('hidden');
 }
 
@@ -127,6 +191,7 @@ export function updateDriving(dt) {
     if (_driveHudEl && !_driveHudEl.classList.contains('hidden')) {
       _driveHudEl.classList.add('hidden');
     }
+    if (_cockpitGroup) _cockpitGroup.visible = false;
     return false;
   }
 
@@ -150,6 +215,12 @@ export function updateDriving(dt) {
     // Player-controlled smooth supercar physics
     const accelInput = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0) + (fpState.touchMoveZ || 0);
     const steerInput = (k.KeyA || k.ArrowLeft ? 1 : 0) - (k.KeyD || k.ArrowRight ? 1 : 0) - (fpState.touchMoveX || 0);
+
+    // Smoothly rotate 3D steering wheel with driver input!
+    d.steer += (steerInput - d.steer) * Math.min(1, 10 * dt);
+    if (_steeringWheel) {
+      _steeringWheel.rotation.z = -d.steer * 0.85;
+    }
 
     const maxFwd = (k.ShiftLeft || k.ShiftRight) ? 18.5 : 13.0;
     const maxRev = -6.0;

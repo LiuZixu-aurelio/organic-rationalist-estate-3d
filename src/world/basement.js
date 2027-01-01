@@ -28,6 +28,7 @@ import {
   addBedSet,
   addBathroomFixtures,
   createLuxuryCar,
+  buildInstancedGarageFleet,
   matUndergroundGlass,
 } from './buildingHelpers.js';
 import { STAIR_HOLE_RADIUS } from './stairs.js';
@@ -152,7 +153,7 @@ turntableGroup.add(ttDisc);
 const ttRing = new THREE.Mesh(new THREE.TorusGeometry(6.0, 0.08, 8, 36), matWarmGlow); ttRing.rotation.x = Math.PI / 2; turntableGroup.add(ttRing);
 gB1.add(turntableGroup);
 [0, 2.09, 4.18].forEach((ang, i) => {
-  const car = createLuxuryCar([0xd93838, 0xe8e8ea, 0xd8b57c][i]);
+  const car = createLuxuryCar([0xd93838, 0xe8e8ea, 0xd8b57c][i], ['supercar', 'sedan', 'suv'][i]);
   car.position.set(Math.cos(ang) * 3.1, 0.05, Math.sin(ang) * 3.1);
   car.rotation.y = -ang + Math.PI / 2; turntableGroup.add(car);
 });
@@ -185,6 +186,7 @@ addWallWithDoors(gB1, -35.3, -28.9, -29.1, -28.9, 3.6, [
 ], matInteriorWall, 0.22);
 
 const carPalette = [0xf2f4f7, 0x1c2026, 0x7b8696, 0xb83834, 0x2d4e78, 0xc7a35e, 0x265c44, 0x3b2c4e];
+const carStyles = ['supercar', 'sedan', 'suv'];
 const lineMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.52 });
 function addBayLines(x, z, w, d) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), lineMat);
@@ -193,28 +195,31 @@ function addBayLines(x, z, w, d) {
   m.userData.noCollide = true;
   gB1.add(m);
 }
+
+const parkedFleet = [];
 for (let i = 0; i < 16; i++) {
   addBayLines(-25 + i * 3.85, -39.5, 0.08, 6.2);
-  if (i % 4 !== 3) { const c = createLuxuryCar(carPalette[i % carPalette.length]); c.position.set(-25 + i * 3.85, 0.4, -39.5); gB1.add(c); }
+  if (i % 4 !== 3) parkedFleet.push({ x: -25 + i * 3.85, y: 0.4, z: -39.5, rotY: 0, color: carPalette[i % carPalette.length], style: carStyles[i % 3] });
 }
 for (let i = 0; i < 7; i++) {
   addBayLines(-10 + i * 4.1, -22.2, 0.08, 6.0);
   addBayLines(-10 + i * 4.1, -15.2, 0.08, 6.0);
-  const cN = createLuxuryCar(carPalette[(i + 2) % carPalette.length]); cN.position.set(-10 + i * 4.1, 0.4, -22.2); cN.rotation.y = Math.PI; gB1.add(cN);
-  if (i % 2 === 0) { const cS = createLuxuryCar(carPalette[(i + 5) % carPalette.length]); cS.position.set(-10 + i * 4.1, 0.4, -15.2); gB1.add(cS); }
+  parkedFleet.push({ x: -10 + i * 4.1, y: 0.4, z: -22.2, rotY: Math.PI, color: carPalette[(i + 2) % carPalette.length], style: carStyles[(i + 1) % 3] });
+  if (i % 2 === 0) parkedFleet.push({ x: -10 + i * 4.1, y: 0.4, z: -15.2, rotY: 0, color: carPalette[(i + 5) % carPalette.length], style: 'supercar' });
 }
 for (let i = 0; i < 14; i++) {
   addBayLines(40.5, -25 + i * 4.6, 6.2, 0.08);
-  if (i % 3 !== 2) { const c = createLuxuryCar(carPalette[(i + 1) % carPalette.length]); c.position.set(40.5, 0.4, -25 + i * 4.6); c.rotation.y = -Math.PI / 2; gB1.add(c); }
+  if (i % 3 !== 2) parkedFleet.push({ x: 40.5, y: 0.4, z: -25 + i * 4.6, rotY: -Math.PI / 2, color: carPalette[(i + 1) % carPalette.length], style: carStyles[(i + 2) % 3] });
 }
 for (let i = 0; i < 12; i++) {
   addBayLines(-8 + i * 4.2, 40.2, 0.08, 6.2);
-  if (i % 3 !== 1) { const c = createLuxuryCar(carPalette[(i + 3) % carPalette.length]); c.position.set(-8 + i * 4.2, 0.4, 40.2); c.rotation.y = Math.PI; gB1.add(c); }
+  if (i % 3 !== 1) parkedFleet.push({ x: -8 + i * 4.2, y: 0.4, z: 40.2, rotY: Math.PI, color: carPalette[(i + 3) % carPalette.length], style: carStyles[i % 3] });
 }
 for (let i = 0; i < 12; i++) {
   addBayLines(-40.5, 2 + i * 4.4, 6.2, 0.08);
-  if (i % 2 === 0) { const c = createLuxuryCar(carPalette[(i + 4) % carPalette.length]); c.position.set(-40.5, 0.4, 2 + i * 4.4); c.rotation.y = Math.PI / 2; gB1.add(c); }
+  if (i % 2 === 0) parkedFleet.push({ x: -40.5, y: 0.4, z: 2 + i * 4.4, rotY: Math.PI / 2, color: carPalette[(i + 4) % carPalette.length], style: carStyles[(i + 1) % 3] });
 }
+buildInstancedGarageFleet(gB1, parkedFleet);
 
 const matEvPillar = new THREE.MeshStandardMaterial({ color: 0x181c22, roughness: 0.30, metalness: 0.72, envMapIntensity: 1.0 });
 const matEvLed = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });

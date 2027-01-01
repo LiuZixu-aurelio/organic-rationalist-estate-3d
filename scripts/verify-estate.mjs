@@ -58,9 +58,12 @@ export async function load(url, context, nextLoad) {
         scene.background = new THREE.Color(0xc8d8e8);
         scene.fog = new THREE.FogExp2(0xc8d8e8, 0.00145);
         export const camera = new THREE.PerspectiveCamera(42, 16/9, 0.3, 620);
-        export const renderer = { shadowMap: { enabled: true } };
-        export const gpuInfo = { renderer: 'NodeHeadless', vendor: 'Node', isSoftware: false };
-        export function getQualityProfile() { return 'auto'; }
+        export const renderer = { shadowMap: { enabled: true }, outputColorSpace: THREE.SRGBColorSpace };
+        export const gpuInfo = { backend: 'WebGL2', isWebGPU: false, renderer: 'NodeHeadless', vendor: 'Node', isSoftware: false };
+        export async function initRenderer() { return renderer; }
+        export async function warmupSceneShaders() {}
+        export function getQualityProfile() { return 'balanced'; }
+        export function getHlodDistance() { return 68; }
         export function requestShadowUpdate() {}
         export function applyRenderQuality() {}
         export function updateAdaptiveDpr() {}
@@ -74,6 +77,7 @@ export async function load(url, context, nextLoad) {
       format: 'module',
       shortCircuit: true,
       source: \`
+        export async function initEnvironment() {}
         export function registerReflectiveMaterial(m) { return m; }
         export function applyEnvironmentMap() {}
         export function syncSkyDomeToCamera() {}
@@ -87,11 +91,11 @@ export async function load(url, context, nextLoad) {
 register('data:text/javascript,' + encodeURIComponent(loaderCode));
 
 // Import estate world modules dynamically AFTER loader is registered
-const { groundGroup, rampGroup } = await import('../src/world/courtyard.js');
+const { groundGroup, rampGroup, boulevardTraffic } = await import('../src/world/courtyard.js');
 const { undergroundRoot, buildingRoot, floorGroups, floorBaseY, floorOrder } = await import('../src/world/buildingHelpers.js');
 await import('../src/world/basement.js');
 await import('../src/world/aboveGround.js');
-const { buildInteriorDetails } = await import('../src/world/interiorDetails.js');
+const { buildInteriorDetails, interiorGroups, setInteriorDetailsVisible } = await import('../src/world/interiorDetails.js');
 const { exteriorShellMeshes } = await import('../src/core/materials.js');
 const { batchStaticGroup, batchRigidDynamicGroup } = await import('../src/core/optimizeScene.js');
 const { buildStaticColliders, getObstacleCount, sampleGroundHeight, movePlayerWithCollision } = await import('../src/core/collision.js');
@@ -102,12 +106,13 @@ buildInteriorDetails();
 buildStaticColliders([groundGroup, rampGroup, undergroundRoot, buildingRoot]);
 const obstacleCount = getObstacleCount();
 
-// Static & rigid-dynamic GPU batching stats
-const batchExclude = new Set(exteriorShellMeshes);
+// Static & rigid-dynamic GPU batching stats (HLOD-aware: keep interiorGroups separate)
+const interiorSet = Object.values(interiorGroups);
+const batchExclude = new Set([...exteriorShellMeshes, ...interiorSet]);
 const groupStats = {};
 let totalOrig = 0;
 let totalBatched = 0;
-[turntableGroup, interiorMod.banquetGalaGroup, cruisingCar].forEach((dynGrp) => {
+[turntableGroup, interiorMod.banquetGalaGroup, cruisingCar, ...boulevardTraffic.map((b) => b.mesh)].forEach((dynGrp) => {
   if (!dynGrp) return;
   const r = batchRigidDynamicGroup(dynGrp);
   totalOrig += r.originalMeshCount;
@@ -115,18 +120,26 @@ let totalBatched = 0;
 });
 for (const [name, grp] of [['ground', groundGroup], ['ramp', rampGroup], ...floorOrder.map((k) => [k, floorGroups[k]])]) {
   const res = batchStaticGroup(grp, batchExclude);
-  let remainingMeshes = 0;
-  grp.traverse((o) => { if (o.isMesh || o.isLine || o.isLineSegments) remainingMeshes++; });
-  groupStats[name] = { orig: res.originalMeshCount, merged: res.mergedMeshCount, drawables: remainingMeshes };
   totalOrig += res.originalMeshCount;
   totalBatched += res.mergedMeshCount;
+}
+for (const iGrp of interiorSet) {
+  if (!iGrp) continue;
+  const res = batchStaticGroup(iGrp, new Set(exteriorShellMeshes));
+  totalOrig += res.originalMeshCount;
+  totalBatched += res.mergedMeshCount;
+}
+for (const [name, grp] of [['ground', groundGroup], ['ramp', rampGroup], ...floorOrder.map((k) => [k, floorGroups[k]])]) {
+  let remainingMeshes = 0;
+  grp.traverse((o) => { if (o.isMesh || o.isLine || o.isLineSegments) remainingMeshes++; });
+  groupStats[name] = { drawables: remainingMeshes };
 }
 
 console.log('=== STATIC BATCHING & COLLIDER SUMMARY ===');
 console.log(`Total static colliders: ${obstacleCount}`);
 console.log(`Batched ${totalOrig} meshes -> ${totalBatched} VBO drawables`);
 for (const [k, s] of Object.entries(groupStats)) {
-  console.log(`  ${k.padEnd(7)}: orig=${String(s.orig).padStart(4)}  merged=${String(s.merged).padStart(2)}  totalDrawables=${s.drawables}`);
+  console.log(`  ${k.padEnd(7)}: totalDrawables=${s.drawables}`);
 }
 // Projected FP draw calls with ±1 floor culling (inside 1F/2F/3F/4F/5F/B1/B2)
 const dc1F = groupStats['1F'].drawables + groupStats['2F'].drawables + groupStats.ground.drawables;
@@ -623,9 +636,58 @@ assert(pIdx1 === 1 && pIdx2 === 2, `5F Yuanyuan Easel cycles bespoke oil paintin
 assert(toggleTeaBrewing() === true, '1F Zen Tea Room brewing activates steam wisps');
 assert(triggerKoiFeeding() > 10, 'North Pond Pavilion koi feeding triggers fish gathering');
 
-// 5) Performance budget assertion: B1 drawables dropped significantly via rigid dynamic batching
-assert(groupStats.B1.drawables <= 70, `B1 rigid dynamic batching keeps drawables lean (B1=${groupStats.B1.drawables} <= 70)`);
+// 5) Performance budget assertion: B1 drawables dropped significantly via rigid dynamic batching & InstancedMesh fleet
+assert(groupStats.B1.drawables <= 70, `B1 rigid dynamic batching + InstancedMesh keeps drawables lean (B1=${groupStats.B1.drawables} <= 70)`);
 assert(groupStats['1F'].drawables <= 65, `1F rigid dynamic batching keeps drawables lean (1F=${groupStats['1F'].drawables} <= 65)`);
+
+// =========================================================================
+// PART 7: WEBGPU r180, HLOD CULLING, 6-MESH NPCs & GTA5 OPEN-WORLD ASSERTIONS
+// =========================================================================
+console.log('\n=== PART 7: HLOD, INSTANCING, 6-MESH NPCs & GTA5 DETAILS ===');
+const { scene: estateScene } = await import('../src/core/scene.js');
+const { updateDynamicInteriorLights, nightPointLights } = await import('../src/core/lighting.js');
+
+// 1) 6-mesh vertex-colored NPC bone merging (all 19 characters combined <= 145 visible meshes, down from 355!)
+let totalVisibleCharMeshes = 0;
+for (const s of staffEntities) {
+  s.grp.traverse((o) => { if (o.isMesh && o.visible) totalVisibleCharMeshes++; });
+}
+yuanyuan.grp.traverse((o) => { if (o.isMesh && o.visible) totalVisibleCharMeshes++; });
+assert(totalVisibleCharMeshes <= 145, `19 characters merged via vertex-color bone batching (${totalVisibleCharMeshes} visible meshes <= 145, down from 355)`);
+
+// 2) HLOD far-orbit visibility: hiding interiorGroups + undergroundRoot slashes visible drawables
+fpState.active = false;
+undergroundRoot.visible = false;
+setInteriorDetailsVisible(false);
+updateStaff(0, 0);
+let hlodOrbitDrawables = 0;
+const countVisibleDrawables = (obj) => {
+  if (!obj.visible) return;
+  if (obj.isMesh || obj.isLine || obj.isLineSegments) hlodOrbitDrawables++;
+  for (let i = 0; i < obj.children.length; i++) countVisibleDrawables(obj.children[i]);
+};
+countVisibleDrawables(estateScene);
+assert(hlodOrbitDrawables <= 340, `HLOD far-orbit visible drawables reduced drastically (${hlodOrbitDrawables} <= 340, down from 590)`);
+setInteriorDetailsVisible(true);
+undergroundRoot.visible = true;
+updateStaff(0, 0);
+
+// 3) Hardware InstancedMesh check: B1 garage fleet + hillside pine forest
+let b1InstancedCount = 0;
+floorGroups.B1.traverse((o) => { if (o.isInstancedMesh) b1InstancedCount++; });
+let forestInstancedCount = 0;
+groundGroup.traverse((o) => { if (o.isInstancedMesh) forestInstancedCount++; });
+assert(b1InstancedCount >= 4, `B1 garage fleet uses hardware InstancedMesh (${b1InstancedCount} instanced meshes)`);
+assert(forestInstancedCount >= 2, `Vinewood Hills pine forest uses hardware InstancedMesh (${forestInstancedCount} instanced meshes)`);
+assert(boulevardTraffic.length >= 2, `South Boulevard ambient traffic active (${boulevardTraffic.length} vehicles)`);
+
+// 4) Dynamic daytime PointLight culling: 0 active PointLights during daytime orbit
+updateDynamicInteriorLights(false, 0, 0, 0, 'day', false);
+const activeDayOrbitLights = nightPointLights.filter((l) => l.light.visible).length;
+assert(activeDayOrbitLights === 0, `Daytime orbit culls all interior PointLights (${activeDayOrbitLights} active)`);
+updateDynamicInteriorLights(true, 0, 0.5, 0, 'day', false);
+const activeFpLights = nightPointLights.filter((l) => l.light.visible).length;
+assert(activeFpLights >= 1 && activeFpLights <= 2, `First-person mode activates local floor PointLight (${activeFpLights} active)`);
 
 console.log(`\n=== VERIFICATION COMPLETE: ${failures === 0 ? 'ALL PASSED' : failures + ' FAILED'} ===`);
 process.exit(failures === 0 ? 0 : 1);

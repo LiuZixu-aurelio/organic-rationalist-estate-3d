@@ -15,15 +15,13 @@ html, body {
 #canvas-container:active { cursor: grabbing; }
 
 .glass-panel {
-  background: rgba(14, 17, 22, 0.82);
-  backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.11);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.36);
+  background: rgba(12, 16, 22, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
 }
 .glass-pill {
-  background: rgba(14, 17, 22, 0.76);
-  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: rgba(12, 16, 22, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.12);
 }
 
 .accent-gold { color: #d8b57c; }
@@ -83,8 +81,8 @@ input[type="range"]::-moz-range-thumb {
 #header-card { transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease; }
 #header-card.collapsed { transform: translateY(-16px) scale(0.97); opacity: 0; pointer-events: none; display: none; }
 .hud-pill-btn {
-  background: rgba(14, 17, 22, 0.72); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.13); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.32);
+  background: rgba(12, 16, 22, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.14); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.36);
 }
 .hud-pill-btn:hover { background: rgba(24, 30, 38, 0.88); border-color: rgba(216, 181, 124, 0.45); }
 .hud-pill-btn.active-mode { background: rgba(216, 181, 124, 0.24); border-color: rgba(216, 181, 124, 0.82); color: #f7e3bd; }

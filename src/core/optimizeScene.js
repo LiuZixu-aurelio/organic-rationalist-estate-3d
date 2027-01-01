@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BufferGeometryUtils } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /**
  * Inspect WebGL context to identify hardware GPU vs software renderer (e.g. SwiftShader).
@@ -226,7 +226,7 @@ export function batchStaticGroup(rootGroup, excludeSet = new Set()) {
     }
     const mergedGeo = bucket.geometries.length === 1
       ? bucket.geometries[0]
-      : BufferGeometryUtils.mergeBufferGeometries(bucket.geometries, false);
+      : mergeGeometries(bucket.geometries, false);
     if (bucket.geometries.length > 1) {
       bucket.geometries.forEach((g) => g.dispose());
     }
@@ -294,7 +294,84 @@ export function batchRigidDynamicGroup(group) {
   group.userData.dynamic = false;
   const res = batchStaticGroup(group, new Set());
   group.userData.dynamic = prevDynamic;
-  // Keep child merged meshes static relative to parent group while allowing parent to move freely
   return res;
+}
+
+const _sharedVertexColorMat = new THREE.MeshStandardMaterial({
+  vertexColors: true,
+  roughness: 0.62,
+  metalness: 0.08,
+});
+
+/**
+ * Collapse all non-dynamic child meshes of an articulated character bone group (e.g. headGroup,
+ * upperBody, armL, armR, legL, legR) into a SINGLE vertex-colored Mesh (1 Draw Call per limb!).
+ * Preserves child groups marked `userData.dynamic = true` (like sub-joints or toggleable props).
+ */
+export function mergeColoredSubgroup(group, { castShadow = false, material = _sharedVertexColorMat } = {}) {
+  if (!group) return null;
+  group.updateMatrixWorld(true);
+  const invRoot = new THREE.Matrix4().copy(group.matrixWorld).invert();
+  const relMatrix = new THREE.Matrix4();
+  const geos = [];
+  const toRemove = [];
+
+  for (let i = 0; i < group.children.length; i++) {
+    const child = group.children[i];
+    if (child.userData && child.userData.dynamic) continue;
+    if (!child.isMesh || !child.geometry || !child.material || Array.isArray(child.material)) continue;
+    if (child.material.transparent) continue;
+
+    relMatrix.multiplyMatrices(invRoot, child.matrixWorld);
+    const geo = child.geometry.index ? child.geometry.toNonIndexed() : child.geometry.clone();
+    geo.applyMatrix4(relMatrix);
+    if (!geo.getAttribute('normal')) geo.computeVertexNormals();
+    const pos = geo.getAttribute('position');
+    if (!pos) {
+      geo.dispose();
+      continue;
+    }
+
+    const col = child.material.color || new THREE.Color(0xffffff);
+    const colors = new Float32Array(pos.count * 3);
+    for (let v = 0; v < pos.count; v++) {
+      colors[v * 3] = col.r;
+      colors[v * 3 + 1] = col.g;
+      colors[v * 3 + 2] = col.b;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+    for (const attrName of Object.keys(geo.attributes)) {
+      if (attrName !== 'position' && attrName !== 'normal' && attrName !== 'color') {
+        geo.deleteAttribute(attrName);
+      }
+    }
+    geo.clearGroups();
+    geos.push(geo);
+    toRemove.push(child);
+  }
+
+  if (geos.length < 2) {
+    geos.forEach((g) => g.dispose());
+    return null;
+  }
+
+  const merged = mergeGeometries(geos, false);
+  geos.forEach((g) => g.dispose());
+  if (!merged) return null;
+
+  merged.computeBoundingSphere();
+  const mesh = new THREE.Mesh(merged, material);
+  mesh.castShadow = castShadow;
+  mesh.receiveShadow = false;
+  mesh.matrixAutoUpdate = false;
+  mesh.updateMatrix();
+  group.add(mesh);
+
+  for (let i = 0; i < toRemove.length; i++) {
+    group.remove(toRemove[i]);
+    if (toRemove[i].geometry) toRemove[i].geometry.dispose();
+  }
+  return mesh;
 }
 

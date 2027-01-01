@@ -214,7 +214,6 @@ export function setPlanMode(enabled) {
 
 export function initPlanView({ selectFloor } = {}) {
   if (selectFloor) _selectFloor = selectFloor;
-  btnTogglePlan.addEventListener('click', () => setPlanMode(!planState.active));
   document.querySelectorAll('.plan-floor-btn').forEach(b => {
     b.addEventListener('click', () => {
       planState.zoom = 1; planState.panX = 0; planState.panY = 0; planState.selectedId = null;

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { scene, camera } from '../core/scene.js';
 import { state, planState, fpState } from '../core/state.js';
 import { matContactAO, matChampagneBronze, matPorcelain, matWood } from '../core/materials.js';
-import { batchRigidDynamicGroup } from '../core/optimizeScene.js';
+import { mergeColoredSubgroup } from '../core/optimizeScene.js';
 import { floorGroups, floorBaseY, undergroundRoot } from './buildingHelpers.js';
 import { cruisingCar } from './basement.js';
 import { elevState, ELEV_WORLD_X, ELEV_WORLD_Z } from './elevator.js';
@@ -189,9 +189,13 @@ function buildYuanyuanFigure() {
     pearl.position.set(ex, 0.118, 0.01); headGroup.add(pearl);
   });
 
-  // Merge same-material meshes inside rigid body subgroups
-  batchRigidDynamicGroup(headGroup);
-  batchRigidDynamicGroup(upperBody);
+  // Merge each rigid articulated limb/head/torso into 1 vertex-colored mesh (29 meshes -> ~8!)
+  mergeColoredSubgroup(legL, { castShadow: false });
+  mergeColoredSubgroup(legR, { castShadow: false });
+  mergeColoredSubgroup(armL, { castShadow: false });
+  mergeColoredSubgroup(armR, { castShadow: false });
+  mergeColoredSubgroup(headGroup, { castShadow: true });
+  mergeColoredSubgroup(upperBody, { castShadow: true });
 
   // Floating rose-gold nametag & live speech bubble
   let badge = null;

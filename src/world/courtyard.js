@@ -606,3 +606,122 @@ const _goLight = new THREE.MeshStandardMaterial({ color: 0xfafaf9, roughness: 0.
   const b = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.48, 0.65), matTravertine);
   b.position.set(sx, 0.28, sz); b.rotation.y = rot; b.castShadow = true; groundGroup.add(b);
 });
+
+// =========================================================================
+// GTA5 VINEWOOD HILLS OPEN-WORLD VISTA:
+// Exterior Dual-Lane Boulevard, Streetlamps, Instanced Hillside Forest (2 DC!)
+// & Distant Glowing City Skyline Silhouette visible from 5F Terrace & Roof!
+// =========================================================================
+const matAsphalt = registerGroundMat(new THREE.MeshStandardMaterial({ color: 0x262a30, roughness: 0.88 }));
+const matRoadYellow = new THREE.MeshBasicMaterial({ color: 0xeab308 });
+const matRoadWhite = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
+const matCityTower = new THREE.MeshStandardMaterial({ color: 0x222c3c, roughness: 0.72, metalness: 0.25 });
+
+// 1) South Exterior Dual-Lane Boulevard (z ∈ [54, 70], x ∈ [-220, 220])
+const blvdRoad = new THREE.Mesh(new THREE.BoxGeometry(440, 0.14, 15.0), matAsphalt);
+blvdRoad.position.set(0, -0.02, 62.5); blvdRoad.receiveShadow = true; blvdRoad.userData.noCollide = true; groundGroup.add(blvdRoad);
+// Granite sidewalks & driveway apron connecting South Gatehouse to boulevard
+const blvdWalkN = new THREE.Mesh(new THREE.BoxGeometry(440, 0.20, 3.2), matPaving);
+blvdWalkN.position.set(0, 0.02, 53.4); blvdWalkN.userData.noCollide = true; groundGroup.add(blvdWalkN);
+const blvdWalkS = new THREE.Mesh(new THREE.BoxGeometry(440, 0.20, 3.2), matPaving);
+blvdWalkS.position.set(0, 0.02, 71.6); blvdWalkS.userData.noCollide = true; groundGroup.add(blvdWalkS);
+// Double yellow center lines
+[-0.18, 0.18].forEach((dz) => {
+  const yl = new THREE.Mesh(new THREE.BoxGeometry(420, 0.02, 0.14), matRoadYellow);
+  yl.position.set(0, 0.06, 62.5 + dz); yl.userData.noCollide = true; groundGroup.add(yl);
+});
+// White crosswalk bars in front of pedestrian gate (x = 15)
+for (let c = -3; c <= 3; c++) {
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.02, 3.2), matRoadWhite);
+  bar.position.set(15 + c * 1.1, 0.06, 56.8); bar.userData.noCollide = true; groundGroup.add(bar);
+}
+// Modern arched boulevard streetlamps (glowing at night via matWarmGlow)
+for (let sx = -150; sx <= 150; sx += 30) {
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 6.2, 8), matDarkBronze);
+  pole.position.set(sx, 3.1, 52.6); pole.userData.noCollide = true; groundGroup.add(pole);
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, 2.2), matDarkBronze);
+  arm.position.set(sx, 6.15, 53.7); arm.userData.noCollide = true; groundGroup.add(arm);
+  const lum = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.08, 0.72), matWarmGlow);
+  lum.position.set(sx, 6.08, 54.6); lum.userData.noCollide = true; groundGroup.add(lum);
+}
+
+// Motorized ANPR entry pillar at South Vehicle Gate
+const anprPillar = new THREE.Mesh(new THREE.BoxGeometry(0.32, 1.45, 0.28), matDarkBronze);
+anprPillar.position.set(-11.4, 0.72, 51.2); anprPillar.userData.noCollide = true; groundGroup.add(anprPillar);
+const anprLed = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.14, 0.30), matWarmGlow);
+anprLed.position.set(-11.4, 1.24, 51.2); anprLed.userData.noCollide = true; groundGroup.add(anprLed);
+
+// 2) Hardware-Instanced Surrounding Hillside Cypress & Pine Forest (150 trees in just 2 Draw Calls!)
+const forestGroup = new THREE.Group();
+forestGroup.userData.dynamic = true; // Keep as 2 InstancedMesh draw calls!
+forestGroup.userData.noCollide = true;
+const FOREST_COUNT = 150;
+const instTrunkGeo = new THREE.CylinderGeometry(0.22, 0.36, 3.6, 6);
+const instCrownGeo = new THREE.ConeGeometry(2.3, 8.2, 7);
+const imTrunks = new THREE.InstancedMesh(instTrunkGeo, trunkMat, FOREST_COUNT);
+const imCrowns = new THREE.InstancedMesh(instCrownGeo, foliageMat1, FOREST_COUNT);
+const fDummy = new THREE.Object3D();
+let fSeed = 2027;
+const fRnd = () => { fSeed = (fSeed * 1664525 + 1013904223) >>> 0; return fSeed / 4294967296; };
+for (let i = 0; i < FOREST_COUNT; i++) {
+  const ang = (i / FOREST_COUNT) * Math.PI * 2 + (fRnd() - 0.5) * 0.18;
+  const dist = 68 + fRnd() * 115;
+  let fx = Math.cos(ang) * dist;
+  let fz = Math.sin(ang) * dist;
+  // Keep boulevard corridor (z ∈ [49, 76]) clear of trees!
+  if (fz > 48 && fz < 77) fz += (fz > 62 ? 22 : -22);
+  const sc = 0.85 + fRnd() * 0.95;
+  fDummy.position.set(fx, 1.6 * sc, fz);
+  fDummy.rotation.set(0, fRnd() * Math.PI * 2, 0);
+  fDummy.scale.set(sc, sc, sc);
+  fDummy.updateMatrix();
+  imTrunks.setMatrixAt(i, fDummy.matrix);
+  fDummy.position.set(fx, 6.2 * sc, fz);
+  fDummy.updateMatrix();
+  imCrowns.setMatrixAt(i, fDummy.matrix);
+}
+imTrunks.instanceMatrix.needsUpdate = true;
+imCrowns.instanceMatrix.needsUpdate = true;
+forestGroup.add(imTrunks, imCrowns);
+groundGroup.add(forestGroup);
+
+// 3) Distant Vinewood/Downtown Glowing City Skyline Silhouette on South-East Horizon (r ≈ 255–290m)
+for (let i = 0; i < 24; i++) {
+  const ang = 0.12 + (i / 24) * 1.15; // SE to SW horizon vista
+  const r = 258 + (i % 3) * 14;
+  const tw = 7 + (i % 4) * 3.5;
+  const td = 7 + ((i + 1) % 3) * 3.5;
+  const th = 22 + ((i * 19) % 48);
+  const tx = Math.cos(ang) * r;
+  const tz = Math.sin(ang) * r;
+  const tower = new THREE.Mesh(new THREE.BoxGeometry(tw, th, td), matCityTower);
+  tower.position.set(tx, th * 0.5 - 2.0, tz);
+  tower.userData.noCollide = true;
+  groundGroup.add(tower);
+  // Subtle illuminated penthouse crown strip glowing at dusk/night
+  const crown = new THREE.Mesh(new THREE.BoxGeometry(tw + 0.3, 0.9, td + 0.3), matWarmGlow);
+  crown.position.set(tx, th - 3.6, tz);
+  crown.userData.noCollide = true;
+  groundGroup.add(crown);
+}
+
+// 4) Distant Animated Boulevard Traffic Lights (2 sleek passing car streaks along South Boulevard!)
+export const boulevardTraffic = [];
+const _trafHeadMat = new THREE.MeshBasicMaterial({ color: 0xfff7e0 });
+const _trafTailMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+for (let i = 0; i < 2; i++) {
+  const g = new THREE.Group();
+  g.userData.dynamic = true;
+  g.userData.noCollide = true;
+  const dir = i === 0 ? 1 : -1;
+  const body = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.95, 1.9), matCityTower);
+  body.position.y = 0.62;
+  const hl = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 1.5), _trafHeadMat);
+  hl.position.set(dir * 2.22, 0.58, 0);
+  const tl = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 1.5), _trafTailMat);
+  tl.position.set(-dir * 2.22, 0.64, 0);
+  g.add(body, hl, tl);
+  g.position.set(dir * -120, 0.06, dir > 0 ? 66.0 : 59.0);
+  groundGroup.add(g);
+  boulevardTraffic.push({ mesh: g, dir, speed: 18 + i * 5 });
+}

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BufferGeometryUtils } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { scene } from '../core/scene.js';
 import {
   matTravertine,
@@ -677,49 +677,255 @@ export function addBathroomFixtures(parent, x, z, hasTub = true, rotY = 0) {
 
 const _carBodyMatCache = new Map();
 const _carCabinMat = registerReflectiveMaterial(
-  new THREE.MeshStandardMaterial({ color: 0x161a20, roughness: 0.08, metalness: 0.88, envMapIntensity: 1.05 })
+  new THREE.MeshStandardMaterial({ color: 0x11151c, roughness: 0.06, metalness: 0.90, envMapIntensity: 1.25 })
 );
-const _carWheelMat = new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.82 });
+const _carCarbonMat = new THREE.MeshStandardMaterial({ color: 0x1b1e24, roughness: 0.42, metalness: 0.35 });
+const _carWheelMat = new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.85 });
 const _carRimMat = registerReflectiveMaterial(
-  new THREE.MeshStandardMaterial({ color: 0xcbd2da, roughness: 0.22, metalness: 0.88, envMapIntensity: 1.0 })
+  new THREE.MeshStandardMaterial({ color: 0xd8dee6, roughness: 0.18, metalness: 0.92, envMapIntensity: 1.15 })
 );
-const _carHeadMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xeef6ff, emissiveIntensity: 0.95 });
-const _carTailMat = new THREE.MeshStandardMaterial({ color: 0xff3b30, emissive: 0xdc2626, emissiveIntensity: 0.78 });
-const _carBodyGeo = new THREE.BoxGeometry(1.94, 0.54, 4.55);
-const _carNoseGeo = new THREE.BoxGeometry(1.86, 0.30, 1.05);
-const _carCabinGeo = new THREE.BoxGeometry(1.56, 0.46, 2.05);
-const _carWingGeo = new THREE.BoxGeometry(1.76, 0.05, 0.28);
-const _carMirrorGeo = new THREE.BoxGeometry(0.18, 0.09, 0.14);
-const _carHeadGeo = new THREE.BoxGeometry(1.72, 0.08, 0.06);
-const _carWheelGeo = new THREE.CylinderGeometry(0.33, 0.33, 0.25, 12).rotateZ(Math.PI / 2);
-const _carRimGeo = new THREE.CylinderGeometry(0.20, 0.20, 0.265, 10).rotateZ(Math.PI / 2);
+const _carCaliperMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.32, metalness: 0.35 });
+const _carHeadMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xeef6ff, emissiveIntensity: 1.25 });
+const _carTailMat = new THREE.MeshStandardMaterial({ color: 0xff3b30, emissive: 0xef4444, emissiveIntensity: 1.1 });
 
-export function createLuxuryCar(colorHex) {
+// Sculpted aerodynamic 2D side silhouettes extruded across car width (GTA5 Vinewood supercar / executive sedan / luxury SUV!)
+function buildSculptedCarBodyGeo(style = 'supercar') {
+  const s = new THREE.Shape();
+  if (style === 'suv') {
+    s.moveTo(-2.30, 0.34);
+    s.lineTo(2.26, 0.34);
+    s.lineTo(2.38, 0.56);
+    s.lineTo(2.32, 0.92);
+    s.lineTo(1.22, 1.02);
+    s.lineTo(0.62, 1.56);
+    s.lineTo(-1.58, 1.54);
+    s.lineTo(-2.22, 1.06);
+    s.lineTo(-2.34, 0.62);
+    s.closePath();
+  } else if (style === 'sedan') {
+    s.moveTo(-2.34, 0.28);
+    s.lineTo(2.32, 0.28);
+    s.lineTo(2.42, 0.48);
+    s.lineTo(2.28, 0.78);
+    s.lineTo(1.10, 0.88);
+    s.lineTo(0.42, 1.32);
+    s.lineTo(-0.98, 1.30);
+    s.lineTo(-1.74, 0.92);
+    s.lineTo(-2.34, 0.80);
+    s.closePath();
+  } else {
+    // Low-slung mid-engine GTA5 flagship supercar
+    s.moveTo(-2.28, 0.22);
+    s.lineTo(2.28, 0.22);
+    s.lineTo(2.46, 0.36);
+    s.lineTo(2.16, 0.64);
+    s.lineTo(1.12, 0.76);
+    s.lineTo(0.32, 1.15);
+    s.lineTo(-0.68, 1.14);
+    s.lineTo(-1.78, 0.82);
+    s.lineTo(-2.28, 0.76);
+    s.closePath();
+  }
+  const width = style === 'suv' ? 1.98 : 1.92;
+  const geo = new THREE.ExtrudeGeometry(s, {
+    depth: width,
+    bevelEnabled: true,
+    bevelThickness: 0.08,
+    bevelSize: 0.06,
+    bevelSegments: 2,
+  });
+  // Extrude runs along +Z; rotate so profile X -> car forward +Z, extrude depth -> car width X!
+  geo.translate(0, 0, -width * 0.5);
+  geo.rotateY(-Math.PI / 2);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+const _carBodyGeos = {
+  supercar: buildSculptedCarBodyGeo('supercar'),
+  sedan: buildSculptedCarBodyGeo('sedan'),
+  suv: buildSculptedCarBodyGeo('suv'),
+};
+const _carCabinGeos = {
+  supercar: new THREE.BoxGeometry(1.52, 0.36, 1.72),
+  sedan: new THREE.BoxGeometry(1.58, 0.42, 2.05),
+  suv: new THREE.BoxGeometry(1.66, 0.48, 2.55),
+};
+const _carSplitterGeo = new THREE.BoxGeometry(1.96, 0.07, 4.66);
+const _carWingGeo = new THREE.BoxGeometry(1.82, 0.05, 0.32);
+const _carMirrorGeo = new THREE.BoxGeometry(0.18, 0.08, 0.14);
+const _carHeadGeo = new THREE.BoxGeometry(1.76, 0.07, 0.08);
+const _carExhaustGeo = new THREE.CylinderGeometry(0.055, 0.055, 0.14, 8).rotateX(Math.PI / 2);
+const _carWheelGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.27, 14).rotateZ(Math.PI / 2);
+const _carRimGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.285, 10).rotateZ(Math.PI / 2);
+const _carCaliperGeo = new THREE.BoxGeometry(0.10, 0.14, 0.10);
+
+export function createLuxuryCar(colorHex, style = 'supercar') {
   const car = new THREE.Group();
   let bodyMat = _carBodyMatCache.get(colorHex);
   if (!bodyMat) {
     bodyMat = registerReflectiveMaterial(
-      new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.16, metalness: 0.78, envMapIntensity: 1.0 })
+      new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.14, metalness: 0.82, envMapIntensity: 1.25 })
     );
     _carBodyMatCache.set(colorHex, bodyMat);
   }
-  const body = new THREE.Mesh(_carBodyGeo, bodyMat); body.position.y = 0.52; car.add(body);
-  // Sculpted low aerodynamic front nose & subtle rear spoiler
-  const nose = new THREE.Mesh(_carNoseGeo, bodyMat); nose.position.set(0, 0.46, 2.15); nose.rotation.x = 0.16; nose.userData.noCollide = true; car.add(nose);
-  const cabin = new THREE.Mesh(_carCabinGeo, _carCabinMat); cabin.position.set(0, 0.96, -0.18); cabin.userData.noCollide = true; car.add(cabin);
-  const wing = new THREE.Mesh(_carWingGeo, _carCabinMat); wing.position.set(0, 0.88, -2.05); wing.userData.noCollide = true; car.add(wing);
-  [-1.02, 1.02].forEach((mx) => {
-    const mir = new THREE.Mesh(_carMirrorGeo, bodyMat); mir.position.set(mx, 0.84, 0.58); mir.userData.noCollide = true; car.add(mir);
+  const body = new THREE.Mesh(_carBodyGeos[style] || _carBodyGeos.supercar, bodyMat);
+  car.add(body);
+
+  // Carbon-fiber lower aero splitter & diffuser sill
+  const splitter = new THREE.Mesh(_carSplitterGeo, _carCarbonMat);
+  splitter.position.set(0, style === 'suv' ? 0.32 : 0.20, 0.04);
+  splitter.userData.noCollide = true;
+  car.add(splitter);
+
+  // Tinted panoramic glass greenhouse canopy
+  const cabinY = style === 'suv' ? 1.28 : (style === 'sedan' ? 1.08 : 0.94);
+  const cabinZ = style === 'suv' ? -0.35 : (style === 'sedan' ? -0.22 : -0.14);
+  const cabin = new THREE.Mesh(_carCabinGeos[style] || _carCabinGeos.supercar, _carCabinMat);
+  cabin.position.set(0, cabinY, cabinZ);
+  cabin.userData.noCollide = true;
+  car.add(cabin);
+
+  if (style === 'supercar') {
+    const wing = new THREE.Mesh(_carWingGeo, _carCarbonMat);
+    wing.position.set(0, 0.94, -2.14);
+    wing.userData.noCollide = true;
+    car.add(wing);
+  }
+
+  [-1.04, 1.04].forEach((mx) => {
+    const mir = new THREE.Mesh(_carMirrorGeo, bodyMat);
+    mir.position.set(mx, style === 'suv' ? 1.12 : 0.86, 0.56);
+    mir.userData.noCollide = true;
+    car.add(mir);
   });
+
+  // Sharp LED DRL headlights + full-width rear LED taillight bar + twin chrome exhausts
   const head = new THREE.Mesh(_carHeadGeo, _carHeadMat);
-  head.position.set(0, 0.56, 2.66); head.userData.noCollide = true; car.add(head);
+  head.position.set(0, style === 'suv' ? 0.78 : 0.52, 2.38);
+  head.userData.noCollide = true;
+  car.add(head);
+
   const tail = new THREE.Mesh(_carHeadGeo, _carTailMat);
-  tail.position.set(0, 0.64, -2.29); tail.userData.noCollide = true; car.add(tail);
-  [[-0.92, 1.38], [0.92, 1.38], [-0.92, -1.35], [0.92, -1.35]].forEach(([wx, wz]) => {
-    const w = new THREE.Mesh(_carWheelGeo, _carWheelMat); w.position.set(wx, 0.33, wz); w.userData.noCollide = true; car.add(w);
-    const r = new THREE.Mesh(_carRimGeo, _carRimMat); r.position.set(wx, 0.33, wz); r.userData.noCollide = true; car.add(r);
+  tail.position.set(0, style === 'suv' ? 0.86 : 0.68, -2.30);
+  tail.userData.noCollide = true;
+  car.add(tail);
+
+  [-0.58, 0.58].forEach((ex) => {
+    const exh = new THREE.Mesh(_carExhaustGeo, _carRimMat);
+    exh.position.set(ex, style === 'suv' ? 0.34 : 0.26, -2.32);
+    exh.userData.noCollide = true;
+    car.add(exh);
+  });
+
+  // 4 wide sport tires + metallic rims + red brake calipers
+  const wheelY = style === 'suv' ? 0.37 : 0.34;
+  [[-0.95, 1.42], [0.95, 1.42], [-0.95, -1.38], [0.95, -1.38]].forEach(([wx, wz]) => {
+    const w = new THREE.Mesh(_carWheelGeo, _carWheelMat);
+    w.position.set(wx, wheelY, wz); w.userData.noCollide = true; car.add(w);
+    const r = new THREE.Mesh(_carRimGeo, _carRimMat);
+    r.position.set(wx, wheelY, wz); r.userData.noCollide = true; car.add(r);
+    const cal = new THREE.Mesh(_carCaliperGeo, _carCaliperMat);
+    cal.position.set(wx * 0.94, wheelY + 0.04, wz - 0.12); cal.userData.noCollide = true; car.add(cal);
   });
   return car;
+}
+
+/**
+ * Hardware-instanced GTA5 luxury car fleet for B1 68-bay garage:
+ * Renders 45+ sculpted supercars/sedans/SUVs in ~6 GPU Draw Calls total!
+ */
+export function buildInstancedGarageFleet(parent, placements) {
+  if (!placements || placements.length === 0) return null;
+  const fleetGroup = new THREE.Group();
+  fleetGroup.userData.dynamic = true; // Skip static merge; already hardware-instanced!
+  fleetGroup.userData.noCollide = true;
+
+  const byStyle = { supercar: [], sedan: [], suv: [] };
+  placements.forEach((p) => {
+    const st = byStyle[p.style] ? p.style : 'supercar';
+    byStyle[st].push(p);
+  });
+
+  const dummy = new THREE.Object3D();
+  const color = new THREE.Color();
+  const instBodyMat = registerReflectiveMaterial(
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.14, metalness: 0.80, envMapIntensity: 1.2 })
+  );
+
+  // 1) Per-style instanced sculpted bodies (3 draw calls max for all 45+ car bodies!)
+  for (const [style, list] of Object.entries(byStyle)) {
+    if (list.length === 0) continue;
+    const im = new THREE.InstancedMesh(_carBodyGeos[style], instBodyMat, list.length);
+    im.receiveShadow = true;
+    list.forEach((p, idx) => {
+      dummy.position.set(p.x, p.y, p.z);
+      dummy.rotation.set(0, p.rotY || 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      im.setMatrixAt(idx, dummy.matrix);
+      im.setColorAt(idx, color.setHex(p.color));
+    });
+    im.instanceMatrix.needsUpdate = true;
+    if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    fleetGroup.add(im);
+  }
+
+  // 2) Shared instanced tinted cabins, headlights, taillights & wheels across ALL cars (4 draw calls!)
+  const total = placements.length;
+  const imCabin = new THREE.InstancedMesh(_carCabinGeos.sedan, _carCabinMat, total);
+  const imHead = new THREE.InstancedMesh(_carHeadGeo, _carHeadMat, total);
+  const imTail = new THREE.InstancedMesh(_carHeadGeo, _carTailMat, total);
+  const imWheel = new THREE.InstancedMesh(_carWheelGeo, _carWheelMat, total * 4);
+  const imRim = new THREE.InstancedMesh(_carRimGeo, _carRimMat, total * 4);
+
+  const wheelOffsets = [[-0.95, 1.42], [0.95, 1.42], [-0.95, -1.38], [0.95, -1.38]];
+  const localMat = new THREE.Matrix4();
+  const baseMat = new THREE.Matrix4();
+
+  placements.forEach((p, i) => {
+    const ry = p.rotY || 0;
+    const isSuv = p.style === 'suv';
+    const isSup = p.style === 'supercar';
+    dummy.position.set(p.x, p.y, p.z);
+    dummy.rotation.set(0, ry, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    baseMat.copy(dummy.matrix);
+
+    // Cabin
+    localMat.makeTranslation(0, isSuv ? 1.26 : (isSup ? 0.94 : 1.08), isSuv ? -0.32 : -0.20);
+    imCabin.setMatrixAt(i, baseMat.clone().multiply(localMat));
+    // Headlights & Taillights
+    localMat.makeTranslation(0, isSuv ? 0.78 : 0.54, 2.36);
+    imHead.setMatrixAt(i, baseMat.clone().multiply(localMat));
+    localMat.makeTranslation(0, isSuv ? 0.86 : 0.68, -2.30);
+    imTail.setMatrixAt(i, baseMat.clone().multiply(localMat));
+
+    // 4 wheels & rims
+    const wy = isSuv ? 0.37 : 0.34;
+    for (let w = 0; w < 4; w++) {
+      localMat.makeTranslation(wheelOffsets[w][0], wy, wheelOffsets[w][1]);
+      const wm = baseMat.clone().multiply(localMat);
+      imWheel.setMatrixAt(i * 4 + w, wm);
+      imRim.setMatrixAt(i * 4 + w, wm);
+    }
+
+    // Register static OBB collider proxy for each parked car so player never clips through!
+    const colProxy = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.35, 4.6), _carCarbonMat);
+    colProxy.position.set(p.x, p.y + 0.70, p.z);
+    colProxy.rotation.y = ry;
+    colProxy.userData.colliderOnly = true;
+    parent.add(colProxy);
+  });
+
+  [imCabin, imHead, imTail, imWheel, imRim].forEach((im) => {
+    im.instanceMatrix.needsUpdate = true;
+    fleetGroup.add(im);
+  });
+
+  parent.add(fleetGroup);
+  return fleetGroup;
 }
 
 function pushBoxGeo(arr, w, h, d, x, y, z) {
@@ -895,7 +1101,7 @@ export function addCurtainWall(parent, h = 3.3, yMid = 2.05, opts = {}) {
   });
 
   if (bronzeGeos.length > 0) {
-    const mergedBronze = BufferGeometryUtils.mergeBufferGeometries(bronzeGeos, false);
+    const mergedBronze = mergeGeometries(bronzeGeos, false);
     bronzeGeos.forEach((g) => g.dispose());
     const bronzeMesh = registerShell(new THREE.Mesh(mergedBronze, matDarkBronze));
     bronzeMesh.castShadow = true;
@@ -904,14 +1110,14 @@ export function addCurtainWall(parent, h = 3.3, yMid = 2.05, opts = {}) {
     parent.add(bronzeMesh);
   }
   if (accentGeos.length > 0) {
-    const mergedAccent = BufferGeometryUtils.mergeBufferGeometries(accentGeos, false);
+    const mergedAccent = mergeGeometries(accentGeos, false);
     accentGeos.forEach((g) => g.dispose());
     const accentMesh = registerShell(new THREE.Mesh(mergedAccent, matChampagneBronze));
     accentMesh.userData.noCollide = true;
     parent.add(accentMesh);
   }
   if (glassGeos.length > 0) {
-    const mergedGlass = BufferGeometryUtils.mergeBufferGeometries(glassGeos, false);
+    const mergedGlass = mergeGeometries(glassGeos, false);
     glassGeos.forEach((g) => g.dispose());
     const glassMesh = registerShell(new THREE.Mesh(mergedGlass, matGlass));
     glassMesh.userData.noCollide = true;

@@ -23,8 +23,8 @@ import {
   matYuanyuanArts,
   matTeaSteam,
 } from '../core/materials.js';
-import { gB1, gB2 } from './basement.js';
-import { g1F, g2F, g3F, g4F, g5F, gRoof } from './aboveGround.js';
+import { gB1 as floorB1, gB2 as floorB2 } from './basement.js';
+import { g1F as floor1F, g2F as floor2F, g3F as floor3F, g4F as floor4F, g5F as floor5F, gRoof as floorRoof } from './aboveGround.js';
 import {
   addAreaRug,
   addIndoorPlant,
@@ -55,6 +55,13 @@ import {
 export let banquetGalaGroup = null;
 export let yuanyuanEaselCanvas = null;
 export let teaSteamGroup = null;
+export const interiorGroups = {};
+
+export function setInteriorDetailsVisible(visible) {
+  for (const k of ['1F', '2F', '3F', '4F', '5F']) {
+    if (interiorGroups[k]) interiorGroups[k].visible = visible;
+  }
+}
 
 export function setBanquetGalaReady(active) {
   if (banquetGalaGroup) {
@@ -93,7 +100,23 @@ function addBox(parent, w, h, d, x, y, z, mat, noCollide = false) {
   return m;
 }
 
+function makeInteriorBucket(key, floorParent) {
+  const g = new THREE.Group();
+  g.userData.isInteriorHlod = true;
+  floorParent.add(g);
+  interiorGroups[key] = g;
+  return g;
+}
+
 export function buildInteriorDetails() {
+  const g1F = makeInteriorBucket('1F', floor1F);
+  const g2F = makeInteriorBucket('2F', floor2F);
+  const g3F = makeInteriorBucket('3F', floor3F);
+  const g4F = makeInteriorBucket('4F', floor4F);
+  const g5F = makeInteriorBucket('5F', floor5F);
+  const gRoof = makeInteriorBucket('roof', floorRoof);
+  const gB1 = makeInteriorBucket('B1', floorB1);
+  const gB2 = makeInteriorBucket('B2', floorB2);
   // =========================================================================
   // 1F — GRAND FOYER, SUNKEN LOUNGE, BANQUET, SHOW KITCHEN, TEA ROOM, STUDY, SUITES
   // =========================================================================

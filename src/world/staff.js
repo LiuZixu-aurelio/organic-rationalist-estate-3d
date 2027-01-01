@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { scene, camera } from '../core/scene.js';
 import { state, planState, fpState } from '../core/state.js';
 import { matContactAO, matChampagneBronze, matPorcelain } from '../core/materials.js';
-import { batchRigidDynamicGroup } from '../core/optimizeScene.js';
+import { mergeColoredSubgroup } from '../core/optimizeScene.js';
 import { floorGroups, floorBaseY, undergroundRoot } from './buildingHelpers.js';
-import { setBanquetGalaReady } from './interiorDetails.js';
+import { setBanquetGalaReady, interiorGroups } from './interiorDetails.js';
 
 export const staffEntities = [];
 const staffLabelsLayer = typeof document !== 'undefined' ? document.getElementById('staff-labels-layer') : null;
@@ -222,9 +222,13 @@ function createStaffFigure(cfg) {
     headGroup.add(toque);
   }
 
-  // Merge same-material meshes inside rigid character body parts (cuts ~20 meshes/NPC -> ~10)
-  batchRigidDynamicGroup(headGroup);
-  batchRigidDynamicGroup(upperBody);
+  // Merge each rigid articulated limb/head/torso into 1 single vertex-colored mesh (18+ meshes -> 6 per NPC!)
+  mergeColoredSubgroup(legL, { castShadow: false });
+  mergeColoredSubgroup(legR, { castShadow: false });
+  mergeColoredSubgroup(armL, { castShadow: false });
+  mergeColoredSubgroup(armR, { castShadow: false });
+  mergeColoredSubgroup(headGroup, { castShadow: true });
+  mergeColoredSubgroup(upperBody, { castShadow: true });
 
   const baseLocalY = cfg.floorKey === 'all' ? 0.08 : 0.45;
   grp.position.set(cfg.waypoints[0][0], baseLocalY, cfg.waypoints[0][1]);
@@ -826,7 +830,12 @@ export function updateStaff(dt, t) {
         const floorMatch = active === 'all'
           ? (!isSub || undergroundRoot.visible)
           : st.floorKey === active;
-        grpVisible = floorMatch;
+        const hlodOk =
+          st.floorKey === 'all' ||
+          st.floorKey === 'roof' ||
+          !interiorGroups[st.floorKey] ||
+          interiorGroups[st.floorKey].visible;
+        grpVisible = floorMatch && hlodOk;
       }
     }
     st.grp.visible = grpVisible;
