@@ -11,6 +11,7 @@ const STEP_UP_MAX = 0.48;
 const STEP_DOWN_SNAP = 0.55;
 
 const _obstacleGrid = new Map();
+const _surfaceGrid = new Map();
 const _allObstacles = [];
 const _flatSurfaces = [];
 const _tiltedSurfaces = [];
@@ -19,12 +20,13 @@ const _moundSurfaces = [];
 const _deferredArcs = [];
 let _stairSystem = null;
 let _queryStamp = 1;
+let _surfStamp = 1;
 
 function cellKey(ix, iz) {
   return `${ix},${iz}`;
 }
 
-function insertIntoGrid(item, minX, maxX, minZ, maxZ) {
+function insertIntoHashMap(gridMap, item, minX, maxX, minZ, maxZ) {
   const ix0 = Math.floor(minX / CELL_SIZE);
   const ix1 = Math.floor(maxX / CELL_SIZE);
   const iz0 = Math.floor(minZ / CELL_SIZE);
@@ -32,14 +34,18 @@ function insertIntoGrid(item, minX, maxX, minZ, maxZ) {
   for (let ix = ix0; ix <= ix1; ix++) {
     for (let iz = iz0; iz <= iz1; iz++) {
       const k = cellKey(ix, iz);
-      let arr = _obstacleGrid.get(k);
+      let arr = gridMap.get(k);
       if (!arr) {
         arr = [];
-        _obstacleGrid.set(k, arr);
+        gridMap.set(k, arr);
       }
       arr.push(item);
     }
   }
+}
+
+function insertIntoGrid(item, minX, maxX, minZ, maxZ) {
+  insertIntoHashMap(_obstacleGrid, item, minX, maxX, minZ, maxZ);
 }
 
 export function addObbObstacle({ cx, cz, ux = 1, uz = 0, hx, hz, yMin, yMax, tag = '' }) {
@@ -224,6 +230,7 @@ function finalizePolygonSurfaces() {
  */
 export function buildStaticColliders(roots) {
   _obstacleGrid.clear();
+  _surfaceGrid.clear();
   _allObstacles.length = 0;
   _flatSurfaces.length = 0;
 
@@ -313,7 +320,7 @@ export function buildStaticColliders(roots) {
 
           const extX = Math.abs(ux) * hx + Math.abs(-uz) * hz;
           const extZ = Math.abs(uz) * hx + Math.abs(ux) * hz;
-          _flatSurfaces.push({
+          const surf = {
             isCircle,
             cx: center.x,
             cz: center.z,
@@ -330,7 +337,10 @@ export function buildStaticColliders(roots) {
             holeX: holeWorldX,
             holeZ: holeWorldZ,
             holeR,
-          });
+            stamp: 0,
+          };
+          _flatSurfaces.push(surf);
+          insertIntoHashMap(_surfaceGrid, surf, surf.minX, surf.maxX, surf.minZ, surf.maxZ);
           return;
         }
 
@@ -408,31 +418,38 @@ export function sampleGroundHeight(x, z, feetY, maxStepUp = STEP_UP_MAX) {
     }
   }
 
-  // 2. Flat slabs, room floors, stepping stones, bridges, plinth steps
-  for (let i = 0; i < _flatSurfaces.length; i++) {
-    const s = _flatSurfaces[i];
-    if (s.yTop > probeMax || s.yTop <= bestY) continue;
-    if (x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ) continue;
+  // 2. Flat slabs, room floors, stepping stones, bridges, plinth steps (O(1) spatial hash lookup!)
+  const surfBucket = _surfaceGrid.get(cellKey(Math.floor(x / CELL_SIZE), Math.floor(z / CELL_SIZE)));
+  if (surfBucket) {
+    _surfStamp++;
+    const stamp = _surfStamp;
+    for (let i = 0; i < surfBucket.length; i++) {
+      const s = surfBucket[i];
+      if (s.stamp === stamp) continue;
+      s.stamp = stamp;
+      if (s.yTop > probeMax || s.yTop <= bestY) continue;
+      if (x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ) continue;
 
-    if (s.holeR > 0) {
-      const hdx = x - s.holeX;
-      const hdz = z - s.holeZ;
-      if (hdx * hdx + hdz * hdz < s.holeR * s.holeR) continue;
-    }
-
-    if (s.isCircle) {
-      const dx = x - s.cx;
-      const dz = z - s.cz;
-      if (dx * dx + dz * dz <= s.radius * s.radius) {
-        bestY = s.yTop;
+      if (s.holeR > 0) {
+        const hdx = x - s.holeX;
+        const hdz = z - s.holeZ;
+        if (hdx * hdx + hdz * hdz < s.holeR * s.holeR) continue;
       }
-    } else {
-      const dx = x - s.cx;
-      const dz = z - s.cz;
-      const lx = Math.abs(dx * s.ux + dz * s.uz);
-      const lz = Math.abs(-dx * s.uz + dz * s.ux);
-      if (lx <= s.hx && lz <= s.hz) {
-        bestY = s.yTop;
+
+      if (s.isCircle) {
+        const dx = x - s.cx;
+        const dz = z - s.cz;
+        if (dx * dx + dz * dz <= s.radius * s.radius) {
+          bestY = s.yTop;
+        }
+      } else {
+        const dx = x - s.cx;
+        const dz = z - s.cz;
+        const lx = Math.abs(dx * s.ux + dz * s.uz);
+        const lz = Math.abs(-dx * s.uz + dz * s.ux);
+        if (lx <= s.hx && lz <= s.hz) {
+          bestY = s.yTop;
+        }
       }
     }
   }

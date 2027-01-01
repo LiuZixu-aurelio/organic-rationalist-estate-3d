@@ -578,6 +578,29 @@ for (let i = 0; i < 6; i++) {
   koiFish.push({ mesh: k, cx: 8 + (i % 3) * 7, cz: -31 + (i % 2) * 3, rx: 3.2 + i * 0.4, rz: 2.1 + (i % 3) * 0.5, speed: 0.35 + i * 0.07, phase: i * 1.1 });
 }
 
+// Chinese Stone Lanterns (中式石灯笼) along North Pond & Nine-Turn Bridge (auto-glow at night!)
+function addStoneLantern(x, z) {
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 0.24, 6), matTravertine);
+  base.position.set(x, 0.12, z); base.userData.noCollide = true; groundGroup.add(base);
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 0.78, 6), matTravertine);
+  shaft.position.set(x, 0.62, z); shaft.userData.noCollide = true; groundGroup.add(shaft);
+  const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.20, 0.30, 6), matWarmGlow);
+  lamp.position.set(x, 1.16, z); lamp.userData.noCollide = true; groundGroup.add(lamp);
+  const cap = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.28, 6), matDarkBronze);
+  cap.position.set(x, 1.44, z); cap.userData.noCollide = true; groundGroup.add(cap);
+}
+[[1.8, -21.2], [11.5, -24.6], [19.4, -29.2], [27.2, -35.4], [-31.0, -25.2]].forEach(([lx, lz]) => addStoneLantern(lx, lz));
+
+// Inlaid Go Board (围棋对弈残局) on North Pond Pavilion stone table (24, -32)
+const goBoard = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.035, 0.54), matWood);
+goBoard.position.set(24, 1.09, -32); goBoard.userData.noCollide = true; groundGroup.add(goBoard);
+const _goDark = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.35 });
+const _goLight = new THREE.MeshStandardMaterial({ color: 0xfafaf9, roughness: 0.28 });
+[[-0.14, -0.10, true], [-0.04, -0.06, false], [0.08, 0.04, true], [0.12, -0.12, false], [-0.08, 0.12, true], [0.04, 0.14, false]].forEach(([gx, gz, dark]) => {
+  const st = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.014, 8), dark ? _goDark : _goLight);
+  st.position.set(24 + gx, 1.115, -32 + gz); st.userData.noCollide = true; groundGroup.add(st);
+});
+
 // Stroll Loop Rest Benches
 [[-43.2, -20, Math.PI / 2], [43.2, 22, -Math.PI / 2], [0, -43.2, 0], [-28, -25, 0.4]].forEach(([sx, sz, rot]) => {
   const b = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.48, 0.65), matTravertine);

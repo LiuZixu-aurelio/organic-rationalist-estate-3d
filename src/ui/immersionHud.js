@@ -7,6 +7,7 @@ import {
   resolveRoomLabel,
   getStaffWorldPos,
 } from '../world/staff.js';
+import { yuanyuan, getYuanyuanWorldPos } from '../world/hostess.js';
 import * as THREE from 'three';
 
 let bannerEl = null;
@@ -140,6 +141,23 @@ function drawMinimap(floorKey) {
     ctx.arc(nx, ny, st.status === 'following' ? 3.8 : 2.8, 0, Math.PI * 2);
     ctx.fillStyle = st.status === 'following' ? '#fcd34d' : (DEPT_META[st.dept]?.color || '#fff');
     ctx.fill();
+  }
+
+  // Hostess Yuanyuan rose-gold star dot on current floor (or when co-riding!)
+  if (yuanyuan.grp.visible && (yuanyuan.floorKey === floorKey || yuanyuan.status === 'following' || (floorKey === '1F' && yuanyuan.floorKey === 'all'))) {
+    getYuanyuanWorldPos(_tmpStaffPos);
+    const [yx, yy] = toMap(_tmpStaffPos.x, _tmpStaffPos.z);
+    ctx.beginPath();
+    ctx.arc(yx, yy, 5.2, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(249, 168, 212, 0.32)';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(yx, yy, 3.4, 0, Math.PI * 2);
+    ctx.fillStyle = '#f472b6';
+    ctx.fill();
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
   }
 
   // Player FOV cone (pointing UP)

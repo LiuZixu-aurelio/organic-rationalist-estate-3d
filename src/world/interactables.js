@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { camera } from '../core/scene.js';
 import { state, fpState } from '../core/state.js';
-import { matScreenGlow } from '../core/materials.js';
+import { matScreenGlow, YUANYUAN_PAINTINGS } from '../core/materials.js';
 import { fireCore } from './courtyard.js';
 import { cruisingCar } from './basement.js';
+import { setYuanyuanPainting } from './interiorDetails.js';
 import {
   ELEV_WORLD_X,
   ELEV_WORLD_Z,
@@ -17,7 +18,7 @@ import {
 import { getTargetedStaff, isStaffDialogOpen, tryInteractWithTargetedStaff } from './staffInteraction.js';
 import { detectFloorKeyFromFeetY } from './staff.js';
 import { enterVehicle, exitVehicle } from '../controls/driving.js';
-import { playDoorSlide } from '../core/audio.js';
+import { playDoorSlide, playTeaPour, playWaterSplash } from '../core/audio.js';
 import { showToastBanner } from '../ui/immersionHud.js';
 
 // Curated Sit & Relax spots across the entire estate (world coordinates!)
@@ -42,6 +43,9 @@ const APPLIANCE_PROPS = [
   { id: 'prop_piano',    label: '2F 三角钢琴自动演奏', x: 4.2, y: 5.4, z: -9.7, radius: 4.8, type: 'piano' },
   { id: 'prop_fire_yd',  label: '东院篝火火炉', x: 33.0, y: 0.6, z: 28.0, radius: 5.2, type: 'fire' },
   { id: 'prop_fire_rf',  label: '屋顶星空火炉', x: 10.5, y: 20.5, z: -2.7, radius: 4.8, type: 'fire' },
+  { id: 'prop_easel',    label: '5F 圆圆的画架', x: -8.25, y: 17.5, z: 6.78, radius: 3.4, type: 'easel' },
+  { id: 'prop_tea',      label: '1F 禅意茶席烹茶', x: 15.85, y: 1.0, z: -10.5, radius: 2.8, type: 'tea' },
+  { id: 'prop_koi',      label: '北园池亭投喂锦鲤', x: 24.0, y: 0.9, z: -32.0, radius: 5.5, type: 'koi' },
 ];
 
 let _currentWorldTarget = null;
@@ -102,6 +106,33 @@ export function toggleEstateFirepits() {
     state.fireLit ? '靠近可感受微暖火光与柴火声' : '已切换为静谧冷火台',
     2.5
   );
+}
+
+export function cycleYuanyuanPainting() {
+  state.yuanyuanPaintingIdx = (state.yuanyuanPaintingIdx + 1) % YUANYUAN_PAINTINGS.length;
+  setYuanyuanPainting(state.yuanyuanPaintingIdx);
+  const p = YUANYUAN_PAINTINGS[state.yuanyuanPaintingIdx];
+  playDoorSlide();
+  showToastBanner(`圆圆的画作 · ${p.title}`, p.desc, 3.4);
+  return state.yuanyuanPaintingIdx;
+}
+
+export function toggleTeaBrewing() {
+  state.teaBrewing = !state.teaBrewing;
+  if (state.teaBrewing) playTeaPour();
+  showToastBanner(
+    state.teaBrewing ? '1F 禅意茶室 · 明前龙井已斟好' : '1F 禅意茶室 · 茶盏已归位',
+    state.teaBrewing ? '袅袅茶烟升起，清香萦绕茶席' : '可随时再次按 E 烹茶品茗',
+    2.8
+  );
+  return state.teaBrewing;
+}
+
+export function triggerKoiFeeding() {
+  state.koiFeedingTimer = 14.0;
+  playWaterSplash();
+  showToastBanner('北园九曲池 · 投喂锦鲤', '池中 6 尾锦鲤正欢快地向池亭聚拢游来～', 3.0);
+  return state.koiFeedingTimer;
 }
 
 const _camDir = new THREE.Vector3();
@@ -192,6 +223,34 @@ function findBestWorldInteractable() {
         title: state.fireLit ? `熄灭${pr.label}` : `点燃${pr.label}`,
         sub: '火光与柴火噼啪空间声景',
         run: toggleEstateFirepits,
+      };
+    }
+    if (pr.type === 'easel') {
+      const curP = YUANYUAN_PAINTINGS[state.yuanyuanPaintingIdx % YUANYUAN_PAINTINGS.length];
+      return {
+        kind: 'appliance',
+        keyHint: 'E',
+        title: `换看圆圆的油画（当前：${curP.title}）`,
+        sub: '按 E 切换欣赏 3 幅庄园主题油画',
+        run: cycleYuanyuanPainting,
+      };
+    }
+    if (pr.type === 'tea') {
+      return {
+        kind: 'appliance',
+        keyHint: 'E',
+        title: state.teaBrewing ? '收起茶具' : '1F 禅意茶室 · 烹茶品茗',
+        sub: '升起袅袅茶烟与清雅斟茶水声',
+        run: toggleTeaBrewing,
+      };
+    }
+    if (pr.type === 'koi') {
+      return {
+        kind: 'appliance',
+        keyHint: 'E',
+        title: '北园池亭 · 投喂锦鲤',
+        sub: '呼唤池中 6 尾锦鲤向池亭聚拢游来',
+        run: triggerKoiFeeding,
       };
     }
   }

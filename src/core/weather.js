@@ -7,11 +7,10 @@ import { hemiLight, sunLight, fillLight, nightPointLights, setSunDirectionOffset
 import { matWarmGlow, matCoveLight } from './materials.js';
 import { groundMaterials } from '../world/courtyard.js';
 
-// Single draw-call outdoor rain streaks (strictly clipped outside the 5-story villa roof!)
-const RAIN_COUNT = 650;
+// Single draw-call pure GPU ShaderMaterial outdoor rain streaks (0 per-frame JS loop, 0 buffer upload!)
+const RAIN_COUNT = 720;
 let _rainLines = null;
-let _rainPositions = null;
-let _rainDrops = null;
+let _rainUniforms = null;
 let _lastEnvBucket = 'day';
 let _shadowTimer = 0;
 
@@ -42,32 +41,85 @@ const _NIGHT_GND = new THREE.Color(0x0b1019);
 const _RAIN_TINT = new THREE.Color(0x7c8b99);
 const _MIST_TINT = new THREE.Color(0xd5e2e6);
 
-function isInsideVillaFootprint(wx, wz, wy) {
-  return wy < 20.6 && Math.abs(wx) < 20.8 && wz > -14.8 && wz < 11.8;
-}
-
 function buildRainSystem() {
   if (_rainLines) return _rainLines;
-  _rainPositions = new Float32Array(RAIN_COUNT * 2 * 3);
-  _rainDrops = new Array(RAIN_COUNT);
+  const positions = new Float32Array(RAIN_COUNT * 2 * 3);
+  const meta = new Float32Array(RAIN_COUNT * 2 * 3); // (speed, len, isTail)
 
   for (let i = 0; i < RAIN_COUNT; i++) {
-    _rainDrops[i] = {
-      rx: (Math.random() - 0.5) * 58,
-      ry: Math.random() * 24,
-      rz: (Math.random() - 0.5) * 58,
-      speed: 14.5 + Math.random() * 5.5,
-      len: 0.42 + Math.random() * 0.25,
-    };
+    const rx = (Math.random() - 0.5) * 60;
+    const ry = Math.random() * 24;
+    const rz = (Math.random() - 0.5) * 60;
+    const speed = 14.5 + Math.random() * 5.5;
+    const len = 0.44 + Math.random() * 0.28;
+
+    const i0 = i * 6;
+    positions[i0] = rx;
+    positions[i0 + 1] = ry;
+    positions[i0 + 2] = rz;
+    positions[i0 + 3] = rx;
+    positions[i0 + 4] = ry;
+    positions[i0 + 5] = rz;
+
+    meta[i0] = speed;
+    meta[i0 + 1] = len;
+    meta[i0 + 2] = 0.0; // head
+    meta[i0 + 3] = speed;
+    meta[i0 + 4] = len;
+    meta[i0 + 5] = 1.0; // tail
   }
+
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(_rainPositions, 3));
-  const mat = new THREE.LineBasicMaterial({
-    color: 0xd0e6f5,
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('aMeta', new THREE.BufferAttribute(meta, 3));
+
+  _rainUniforms = {
+    uTime: { value: 0.0 },
+    uCenter: { value: new THREE.Vector3(0, 0, 0) },
+    uColor: { value: new THREE.Color(0xd0e6f5) },
+    uOpacity: { value: 0.42 },
+  };
+
+  const mat = new THREE.ShaderMaterial({
+    uniforms: _rainUniforms,
+    vertexShader: /* glsl */ `
+      attribute vec3 aMeta;
+      uniform float uTime;
+      uniform vec3 uCenter;
+      varying float vFade;
+      void main() {
+        float speed = aMeta.x;
+        float len = aMeta.y;
+        float isTail = aMeta.z;
+
+        float h = 24.0;
+        float ry = mod(position.y - uTime * speed, h);
+        float wx = uCenter.x + position.x;
+        float wy = uCenter.y + ry;
+        float wz = uCenter.z + position.z;
+
+        // Strict GPU architectural roof clipping: shift drops inside villa footprint outside glass facade
+        if (wy < 20.6 && abs(wx) < 20.8 && wz > -14.8 && wz < 11.8) {
+          wx += (wx >= 0.0 ? 21.5 : -21.5);
+        }
+
+        vec3 wp = vec3(wx - 0.08 * isTail, wy - len * isTail, wz + 0.05 * isTail);
+        vFade = mix(1.0, 0.35, isTail);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(wp, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      varying float vFade;
+      void main() {
+        gl_FragColor = vec4(uColor, uOpacity * vFade);
+      }
+    `,
     transparent: true,
-    opacity: 0.42,
     depthWrite: false,
   });
+
   _rainLines = new THREE.LineSegments(geo, mat);
   _rainLines.frustumCulled = false;
   _rainLines.visible = false;
@@ -255,8 +307,8 @@ export function updateWeatherAndTime(dt) {
     applyTimeOfDay(state.timeOfDay + dt * 0.25, { updateShadows: doShadow });
   }
 
-  // Update GPU rain particle streaks (strictly excluded from villa interior & underground!)
-  if (!_rainLines) return;
+  // Pure GPU rain streaks: 0 JS loop, 0 vertex buffer upload per frame!
+  if (!_rainLines || !_rainUniforms) return;
   const hideUnderground = fpState.active && fpState.feetY < -0.6;
   const showRain = state.weather === 'rain' && !hideUnderground;
   _rainLines.visible = showRain;
@@ -266,31 +318,6 @@ export function updateWeatherAndTime(dt) {
   const cz = fpState.active ? fpState.pos.z : camera.position.z * 0.35;
   const baseY = fpState.active ? Math.max(0, fpState.feetY - 2) : 0;
 
-  for (let i = 0; i < RAIN_COUNT; i++) {
-    const drop = _rainDrops[i];
-    drop.ry -= drop.speed * dt;
-    if (drop.ry < 0) {
-      drop.ry = 22 + Math.random() * 4;
-      drop.rx = (Math.random() - 0.5) * 58;
-      drop.rz = (Math.random() - 0.5) * 58;
-    }
-    let wx = cx + drop.rx;
-    const wy = baseY + drop.ry;
-    let wz = cz + drop.rz;
-
-    // Strict architectural roof clipping: push any drop inside villa envelope cleanly outside the glass facade!
-    if (isInsideVillaFootprint(wx, wz, wy)) {
-      if (wx >= 0) wx += 21.5;
-      else wx -= 21.5;
-    }
-
-    const idx = i * 6;
-    _rainPositions[idx] = wx;
-    _rainPositions[idx + 1] = wy;
-    _rainPositions[idx + 2] = wz;
-    _rainPositions[idx + 3] = wx - 0.08;
-    _rainPositions[idx + 4] = wy - drop.len;
-    _rainPositions[idx + 5] = wz + 0.05;
-  }
-  _rainLines.geometry.attributes.position.needsUpdate = true;
+  _rainUniforms.uTime.value += dt;
+  _rainUniforms.uCenter.value.set(cx, baseY, cz);
 }

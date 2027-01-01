@@ -93,18 +93,26 @@ await import('../src/world/basement.js');
 await import('../src/world/aboveGround.js');
 const { buildInteriorDetails } = await import('../src/world/interiorDetails.js');
 const { exteriorShellMeshes } = await import('../src/core/materials.js');
-const { batchStaticGroup } = await import('../src/core/optimizeScene.js');
+const { batchStaticGroup, batchRigidDynamicGroup } = await import('../src/core/optimizeScene.js');
 const { buildStaticColliders, getObstacleCount, sampleGroundHeight, movePlayerWithCollision } = await import('../src/core/collision.js');
+const { turntableGroup, cruisingCar } = await import('../src/world/basement.js');
+const interiorMod = await import('../src/world/interiorDetails.js');
 
 buildInteriorDetails();
 buildStaticColliders([groundGroup, rampGroup, undergroundRoot, buildingRoot]);
 const obstacleCount = getObstacleCount();
 
-// Static GPU batching stats
+// Static & rigid-dynamic GPU batching stats
 const batchExclude = new Set(exteriorShellMeshes);
 const groupStats = {};
 let totalOrig = 0;
 let totalBatched = 0;
+[turntableGroup, interiorMod.banquetGalaGroup, cruisingCar].forEach((dynGrp) => {
+  if (!dynGrp) return;
+  const r = batchRigidDynamicGroup(dynGrp);
+  totalOrig += r.originalMeshCount;
+  totalBatched += r.mergedMeshCount;
+});
 for (const [name, grp] of [['ground', groundGroup], ['ramp', rampGroup], ...floorOrder.map((k) => [k, floorGroups[k]])]) {
   const res = batchStaticGroup(grp, batchExclude);
   let remainingMeshes = 0;
@@ -537,6 +545,87 @@ updateWeatherAndTime(0.05);
 assert(state.weather === 'rain' && groundMaterials[0].roughness < dryRough, `Rain mode activates wet ground reflections (roughness ${dryRough.toFixed(2)} -> ${groundMaterials[0].roughness.toFixed(2)})`);
 setWeatherMode('clear');
 assert(state.weather === 'clear' && Math.abs(groundMaterials[0].roughness - dryRough) < 0.01, 'Clear weather restores dry ground roughness');
+
+// =========================================================================
+// PART 6: HOSTESS "圆圆" LIFECYCLE, CO-OP & MICRO-INTERACTIONS + PERF BUDGET
+// =========================================================================
+console.log('\n=== HOSTESS YUANYUAN, MICRO-INTERACTIONS & PERFORMANCE TESTS ===');
+const {
+  yuanyuan,
+  applyYuanyuanSchedule,
+  toggleYuanyuanAccompany,
+  inviteYuanyuanTo,
+  updateYuanyuan,
+} = await import('../src/world/hostess.js');
+const { cycleYuanyuanPainting, toggleTeaBrewing, triggerKoiFeeding } = await import('../src/world/interactables.js');
+
+// 1) Yuanyuan initialization & 24H/weather adaptive schedule
+assert(yuanyuan && yuanyuan.name === '圆圆' && yuanyuan.role === 'hostess', 'Hostess Yuanyuan initialized with bespoke role');
+applyTimeOfDay(15.0, { updateShadows: false });
+setWeatherMode('clear');
+applyYuanyuanSchedule(true);
+assert(yuanyuan.floorKey === 'all', `Clear afternoon 15:00 -> Yuanyuan visits North Pond (floor=${yuanyuan.floorKey})`);
+setWeatherMode('rain');
+applyYuanyuanSchedule(true);
+assert(yuanyuan.floorKey === '2F', `Rainy afternoon 15:00 -> Yuanyuan shelters at 2F Piano Rotunda (floor=${yuanyuan.floorKey})`);
+setWeatherMode('clear');
+applyTimeOfDay(21.5, { updateShadows: false });
+applyYuanyuanSchedule(true);
+assert(yuanyuan.floorKey === 'roof', `Clear evening 21:30 -> Yuanyuan stargazes on Roof (floor=${yuanyuan.floorKey})`);
+
+// 2) Quiet mode keeps Yuanyuan in 5F master sanctuary (never sent to staff dorms!)
+applyEstateMode('quiet');
+assert(yuanyuan.floorKey === '5F', `Quiet mode keeps Yuanyuan cozily on 5F Master Sanctuary (floor=${yuanyuan.floorKey})`);
+applyEstateMode('daily');
+applyTimeOfDay(11.5, { updateShadows: false });
+
+// 3) Side-by-side companionship: cross-floor sync, elevator co-ride, supercar passenger, co-seating
+toggleYuanyuanAccompany();
+assert(yuanyuan.status === 'following', 'Yuanyuan entered side-by-side accompany mode');
+fpState.active = true;
+fpState.pos.set(2.0, 12.1 + 2.1, 2.0);
+fpState.feetY = 12.55;
+updateYuanyuan(0.05, 1.0);
+assert(yuanyuan.floorKey === '4F', `Yuanyuan synced side-by-side across floors to 4F (floor=${yuanyuan.floorKey})`);
+
+// Elevator co-ride
+fpState.inElevator = true;
+updateYuanyuan(0.05, 1.1);
+assert(yuanyuan.inElevatorWithPlayer === true, 'Yuanyuan stepped inside panoramic glass elevator with player');
+fpState.inElevator = false;
+updateYuanyuan(0.05, 1.2);
+
+// Supercar passenger co-ride
+fpState.pos.set(3.2, 1.8, 22.0);
+fpState.feetY = 0.14;
+enterVehicle('driver');
+updateYuanyuan(0.05, 1.3);
+assert(yuanyuan.inCarWithPlayer === true, 'Yuanyuan joined supercar front passenger seat');
+exitVehicle();
+updateYuanyuan(0.05, 1.4);
+
+// Couples co-seating
+enterSeat(SEATING_SPOTS[0]);
+floorGroups['1F'].visible = true;
+updateYuanyuan(0.05, 1.5);
+assert(yuanyuan.seatedWithPlayer === true, 'Yuanyuan gracefully co-seated beside player');
+exitSeat();
+updateYuanyuan(0.05, 1.6);
+
+// Romantic date invite
+inviteYuanyuanTo('piano');
+assert(yuanyuan.floorKey === '2F' && state.pianoPlaying, 'Date invite brings Yuanyuan to 2F Piano Rotunda & starts music');
+
+// 4) Micro-interactions: 5F Easel painting cycle, 1F Tea brewing, North Pond Koi feeding
+const pIdx1 = cycleYuanyuanPainting();
+const pIdx2 = cycleYuanyuanPainting();
+assert(pIdx1 === 1 && pIdx2 === 2, `5F Yuanyuan Easel cycles bespoke oil paintings (${pIdx1} -> ${pIdx2})`);
+assert(toggleTeaBrewing() === true, '1F Zen Tea Room brewing activates steam wisps');
+assert(triggerKoiFeeding() > 10, 'North Pond Pavilion koi feeding triggers fish gathering');
+
+// 5) Performance budget assertion: B1 drawables dropped significantly via rigid dynamic batching
+assert(groupStats.B1.drawables <= 70, `B1 rigid dynamic batching keeps drawables lean (B1=${groupStats.B1.drawables} <= 70)`);
+assert(groupStats['1F'].drawables <= 65, `1F rigid dynamic batching keeps drawables lean (1F=${groupStats['1F'].drawables} <= 65)`);
 
 console.log(`\n=== VERIFICATION COMPLETE: ${failures === 0 ? 'ALL PASSED' : failures + ' FAILED'} ===`);
 process.exit(failures === 0 ? 0 : 1);

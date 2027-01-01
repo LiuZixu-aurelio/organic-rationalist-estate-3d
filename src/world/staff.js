@@ -2,16 +2,22 @@ import * as THREE from 'three';
 import { scene, camera } from '../core/scene.js';
 import { state, planState, fpState } from '../core/state.js';
 import { matContactAO, matChampagneBronze, matPorcelain } from '../core/materials.js';
+import { batchRigidDynamicGroup } from '../core/optimizeScene.js';
 import { floorGroups, floorBaseY, undergroundRoot } from './buildingHelpers.js';
 import { setBanquetGalaReady } from './interiorDetails.js';
 
 export const staffEntities = [];
 const staffLabelsLayer = typeof document !== 'undefined' ? document.getElementById('staff-labels-layer') : null;
 const _changeListeners = new Set();
+const _estateModeListeners = new Set();
 
 export function onStaffChange(cb) {
   _changeListeners.add(cb);
   return () => _changeListeners.delete(cb);
+}
+export function onEstateModeChange(cb) {
+  _estateModeListeners.add(cb);
+  return () => _estateModeListeners.delete(cb);
 }
 function notifyStaffChange() {
   _changeListeners.forEach((cb) => {
@@ -174,11 +180,11 @@ function createStaffFigure(cfg) {
   }
 
   // Articulated arms (pivoted at shoulders y = 0.56)
-  const armL = new THREE.Group(); armL.position.set(-0.23, 0.56, 0);
+  const armL = new THREE.Group(); armL.position.set(-0.23, 0.56, 0); armL.userData.dynamic = true;
   const armLMesh = new THREE.Mesh(_armGeo, matCloth); armLMesh.position.y = -0.25; armL.add(armLMesh);
   const handL = new THREE.Mesh(_handGeo, _matSkin); handL.position.y = -0.52; armL.add(handL);
 
-  const armR = new THREE.Group(); armR.position.set(0.23, 0.56, 0);
+  const armR = new THREE.Group(); armR.position.set(0.23, 0.56, 0); armR.userData.dynamic = true;
   const armRMesh = new THREE.Mesh(_armGeo, matCloth); armRMesh.position.y = -0.25; armR.add(armRMesh);
   const handR = new THREE.Mesh(_handGeo, _matSkin); handR.position.y = -0.52; armR.add(handR);
 
@@ -194,6 +200,7 @@ function createStaffFigure(cfg) {
   // Head group (pivoted at neck so NPC can look naturally toward owner!)
   const headGroup = new THREE.Group();
   headGroup.position.y = 0.66;
+  headGroup.userData.dynamic = true;
   upperBody.add(headGroup);
 
   const neck = new THREE.Mesh(_neckGeo, _matSkin); neck.position.y = 0.03; headGroup.add(neck);
@@ -214,6 +221,10 @@ function createStaffFigure(cfg) {
     toque.position.set(0, 0.34, -0.01);
     headGroup.add(toque);
   }
+
+  // Merge same-material meshes inside rigid character body parts (cuts ~20 meshes/NPC -> ~10)
+  batchRigidDynamicGroup(headGroup);
+  batchRigidDynamicGroup(upperBody);
 
   const baseLocalY = cfg.floorKey === 'all' ? 0.08 : 0.45;
   grp.position.set(cfg.waypoints[0][0], baseLocalY, cfg.waypoints[0][1]);
@@ -752,6 +763,9 @@ export function applyEstateMode(mode, { setLighting } = {}) {
       }
     });
   }
+  _estateModeListeners.forEach((cb) => {
+    try { cb(mode); } catch {}
+  });
   notifyStaffChange();
 }
 
@@ -956,21 +970,29 @@ export function updateStaff(dt, t) {
       }
     }
 
-    // Apply locomotion & realistic articulated limb / torso / head animation
+    // Apply locomotion & realistic articulated limb / torso / head animation (with >36m LOD throttle)
+    const camDistSq = _tmpWorld.distanceToSquared(camera.position);
+    const farLod = camDistSq > 1296; // > 36m
+    st._lodAccum = (st._lodAccum || 0) + dt;
+    const doLimbAnim = !farLod || st._lodAccum >= 0.066;
+    if (doLimbAnim) st._lodAccum = 0;
+
     if (isMoving) {
       st.grp.position.x += moveDx;
       st.grp.position.z += moveDz;
       const moveAng = Math.atan2(moveDx, moveDz);
       st.grp.rotation.y = lerpAngle(st.grp.rotation.y, moveAng, 9 * dt);
-      const freq = 6.8 * (st.speed / 1.35);
-      const swing = Math.sin(t * freq + st.phase) * 0.46;
-      st.legL.rotation.x = swing;
-      st.legR.rotation.x = -swing;
-      st.armL.rotation.x = st.uniform === 'butler' ? -0.35 : -swing * 0.65;
-      st.armR.rotation.x = swing * 0.65;
-      st.upperBody.rotation.z = Math.sin(t * freq + st.phase) * 0.025;
-      st.grp.position.y = st.baseLocalY + Math.abs(Math.sin(t * freq + st.phase)) * 0.032;
-    } else {
+      if (doLimbAnim) {
+        const freq = 6.8 * (st.speed / 1.35);
+        const swing = Math.sin(t * freq + st.phase) * 0.46;
+        st.legL.rotation.x = swing;
+        st.legR.rotation.x = -swing;
+        st.armL.rotation.x = st.uniform === 'butler' ? -0.35 : -swing * 0.65;
+        st.armR.rotation.x = swing * 0.65;
+        st.upperBody.rotation.z = Math.sin(t * freq + st.phase) * 0.025;
+        st.grp.position.y = st.baseLocalY + Math.abs(Math.sin(t * freq + st.phase)) * 0.032;
+      }
+    } else if (doLimbAnim) {
       st.legL.rotation.x *= 0.84;
       st.legR.rotation.x *= 0.84;
       st.armL.rotation.x += ((st.uniform === 'butler' ? -0.35 : 0) - st.armL.rotation.x) * Math.min(1, 6 * dt);
@@ -983,12 +1005,16 @@ export function updateStaff(dt, t) {
     const targetBow = wantBow ? 0.14 : 0;
     st.bowAmount += (targetBow - st.bowAmount) * Math.min(1, 6 * dt);
     st.upperBody.rotation.x = st.bowAmount;
-    st.headGroup.rotation.y = isMoving ? 0 : Math.sin(t * 0.9 + st.phase) * (st.isNearPlayer ? 0.04 : 0.18);
+    if (doLimbAnim) {
+      st.headGroup.rotation.y = isMoving ? 0 : Math.sin(t * 0.9 + st.phase) * (st.isNearPlayer ? 0.04 : 0.18);
+    }
 
-    // Track current room label
-    st.lastRoomLabel = resolveRoomLabel(st.floorKey, st.grp.position.x, st.grp.position.z);
+    // Track current room label (throttled when far)
+    if (doLimbAnim || !st.lastRoomLabel) {
+      st.lastRoomLabel = resolveRoomLabel(st.floorKey, st.grp.position.x, st.grp.position.z);
+    }
 
-    // Update floating 2D badge / speech bubble
+    // Update floating 2D badge / speech bubble (with DOM dirty-check)
     if (!showBadges || !st.badge) {
       hideBadge(st);
       continue;
@@ -1013,9 +1039,19 @@ export function updateStaff(dt, t) {
     if (!st.badgeVisible) {
       st.badge.style.display = 'block';
       st.badgeVisible = true;
+      st._lastSx = -9999;
+      st._lastSy = -9999;
     }
-    st.badge.style.opacity = st.isTargeted ? '1.0' : (fpState.active ? '0.88' : '0.74');
-    st.badge.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+    const op = st.isTargeted ? '1.0' : (fpState.active ? '0.88' : '0.74');
+    if (st._lastOp !== op) {
+      st._lastOp = op;
+      st.badge.style.opacity = op;
+    }
+    if (Math.abs(sx - (st._lastSx || -9999)) > 0.35 || Math.abs(sy - (st._lastSy || -9999)) > 0.35) {
+      st._lastSx = sx;
+      st._lastSy = sy;
+      st.badge.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+    }
   }
 }
 

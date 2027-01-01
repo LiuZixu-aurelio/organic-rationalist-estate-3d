@@ -19,6 +19,9 @@ export const state = {
   cinemaPlaying: false,
   pianoPlaying: false,
   fireLit: true,
+  yuanyuanPaintingIdx: 0,
+  teaBrewing: false,
+  koiFeedingTimer: 0,
   audioEnabled: true,
   audioVolume: 0.30,
 };

@@ -20,6 +20,8 @@ import {
   matCeramic,
   matArt1,
   matArt2,
+  matYuanyuanArts,
+  matTeaSteam,
 } from '../core/materials.js';
 import { gB1, gB2 } from './basement.js';
 import { g1F, g2F, g3F, g4F, g5F, gRoof } from './aboveGround.js';
@@ -51,10 +53,34 @@ import {
 } from './furniture.js';
 
 export let banquetGalaGroup = null;
+export let yuanyuanEaselCanvas = null;
+export let teaSteamGroup = null;
 
 export function setBanquetGalaReady(active) {
   if (banquetGalaGroup) {
     banquetGalaGroup.visible = Boolean(active);
+  }
+}
+
+export function setYuanyuanPainting(idx) {
+  if (yuanyuanEaselCanvas && matYuanyuanArts.length > 0) {
+    const safeIdx = ((idx % matYuanyuanArts.length) + matYuanyuanArts.length) % matYuanyuanArts.length;
+    yuanyuanEaselCanvas.material = matYuanyuanArts[safeIdx];
+  }
+}
+
+export function updateTeaSteam(t, active) {
+  if (!teaSteamGroup) return;
+  teaSteamGroup.visible = Boolean(active);
+  if (!active) return;
+  const kids = teaSteamGroup.children;
+  for (let i = 0; i < kids.length; i++) {
+    const p = kids[i];
+    const phase = (t * 0.55 + i * 0.33) % 1.0;
+    p.position.y = 0.05 + phase * 0.42;
+    p.position.x = Math.sin(t * 2.2 + i * 2.1) * 0.045;
+    const sc = 0.65 + phase * 0.85;
+    p.scale.set(sc, sc * 1.2, sc);
   }
 }
 
@@ -71,12 +97,21 @@ export function buildInteriorDetails() {
   // =========================================================================
   // 1F — GRAND FOYER, SUNKEN LOUNGE, BANQUET, SHOW KITCHEN, TEA ROOM, STUDY, SUITES
   // =========================================================================
-  // Sunken Circular Living Room Focal Details + Sheer Curtains along East Glass Facade
+  // 1F Grand Foyer Sculptural Travertine Console + Bronze Artwork (flanking east of entrance, clear of x=0 axis!)
+  const foyerPed = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.50, 0.86, 18), matTravertine);
+  foyerPed.position.set(3.2, 0.87, 8.8); foyerPed.receiveShadow = true; g1F.add(foyerPed);
+  const foyerSculpt = new THREE.Mesh(new THREE.TorusKnotGeometry(0.24, 0.055, 36, 8), matChampagneBronze);
+  foyerSculpt.position.set(3.2, 1.56, 8.8); foyerSculpt.userData.noCollide = true; g1F.add(foyerSculpt);
+
+  // Sunken Circular Living Room Focal Details + Suspended Linear Fireplace + Sheer Curtains
   addCoffeeTable(g1F, 10.0, 5.4, 2.05, 2.05, 0, true, 0.44);
   addArmchair(g1F, 7.6, 8.8, 2.4, matLeather, 0.44);
   addFloorLamp(g1F, 12.8, 2.8, 0.44);
   addIndoorPlant(g1F, 13.6, 9.8, 1.15, 0.44);
   addIndoorPlant(g1F, 3.2, 10.4, 1.05, 0.44);
+  // Sleek linear bronze vapor fireplace accent along east edge of sunken lounge
+  addBox(g1F, 0.34, 0.46, 2.1, 14.05, 0.68, 5.4, matDarkBronze, true);
+  addBox(g1F, 0.14, 0.12, 1.65, 14.02, 0.96, 5.4, matWarmGlow, true);
   addWindowDrapery(g1F, 18.85, 2.2, 1.35, 3.6, Math.PI / 2, 0.44);
   addWindowDrapery(g1F, 18.85, -4.6, 1.35, 3.6, Math.PI / 2, 0.44);
 
@@ -96,8 +131,19 @@ export function buildInteriorDetails() {
   addBookshelf(g1F, 17.0, 5.15, 3.2, 0, 0.44);
   addFloorLamp(g1F, 15.4, 10.6, 0.44);
 
-  // 1F Zen Tea Room (NE corner: x ∈ [12.8, 19.2], z ∈ [-11.8, -6.2])
+  // 1F Zen Tea Room (NE corner: x ∈ [12.8, 19.2], z ∈ [-11.8, -6.2]) + Dynamic Tea Steam Wisps
   addTeaRoomSuite(g1F, 16.0, -9.0, 0.44);
+  teaSteamGroup = new THREE.Group();
+  teaSteamGroup.position.set(15.85, 0.96, -9.0);
+  teaSteamGroup.userData.dynamic = true;
+  teaSteamGroup.visible = false;
+  for (let i = 0; i < 3; i++) {
+    const wisp = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 6), matTeaSteam);
+    wisp.position.y = i * 0.14;
+    wisp.userData.noCollide = true;
+    teaSteamGroup.add(wisp);
+  }
+  g1F.add(teaSteamGroup);
   addWallArt(g1F, 13.02, 2.1, -9.0, 1.6, 1.1, Math.PI / 2, 2);
   addIndoorPlant(g1F, 18.2, -10.8, 0.95, 0.44);
 
@@ -325,12 +371,26 @@ export function buildInteriorDetails() {
   // =========================================================================
   // 5F — MASTER SANCTUARY, CLOSETS, STUDIES, VAULT, LIVING & 270° SKY TERRACE
   // =========================================================================
-  // 5F Master Bedroom Furnishings + Sheer Panoramic Drapery
+  // 5F Master Bedroom Furnishings + Bed-End Bouclé Ottoman + Bedside Pendants + Cloud SPA Accents
   addBedroomFurnishings(g5F, {
     bedX: 12.6, bedZ: 1.8, bedRotY: -Math.PI / 2,
     armchair: { x: 8.6, z: 4.0, rotY: 2.3 },
     plant: { x: 14.8, z: -1.0 },
   });
+  // Bed-end bouclé ottoman bench (facing west of king bed)
+  addBox(g5F, 0.56, 0.42, 1.75, 10.75, 0.65, 1.8, matSofa, true);
+  // Suspended warm bedside glass pendants
+  [0.35, 3.25].forEach((pz) => {
+    const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 1.45, 6), matBlackSteel);
+    cord.position.set(13.3, 2.85, pz); cord.userData.noCollide = true; g5F.add(cord);
+    const orb = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), matWarmGlow);
+    orb.position.set(13.3, 2.12, pz); orb.userData.noCollide = true; g5F.add(orb);
+  });
+  // Cloud SPA champagne ice-bucket side table & scented candle next to tub
+  const spaTbl = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.20, 0.56, 12), matMarble);
+  spaTbl.position.set(10.3, 0.72, -5.2); spaTbl.userData.noCollide = true; g5F.add(spaTbl);
+  const bucket = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.08, 0.20, 10), matChampagneBronze);
+  bucket.position.set(10.3, 1.10, -5.2); bucket.userData.noCollide = true; g5F.add(bucket);
   addWindowDrapery(g5F, 15.65, -0.6, 1.25, 3.15, Math.PI / 2, 0.44);
   addWindowDrapery(g5F, 15.65, 4.4, 1.25, 3.15, Math.PI / 2, 0.44);
   addFloorLamp(g5F, 14.6, 4.4, 0.44);
@@ -341,11 +401,26 @@ export function buildInteriorDetails() {
   addClosetGarmentRack(g5F, -2.1, -8.55, 3.6, 0, 0.44);
   addBox(g5F, 1.3, 0.46, 0.65, -2.1, 0.67, -6.8, matLeather, true); // dressing bench
 
-  // 5F Her Walk-in Closet & Jewelry Island (x ∈ [0.4, 6.4], z ∈ [-9.6, -4.4])
+  // 5F Her Walk-in Closet & Jewelry Island + Backlit Handbag Showcase + Calacatta Vanity Desk (x ∈ [0.4, 6.4], z ∈ [-9.6, -4.4])
   addBox(g5F, 5.2, 2.55, 0.56, 3.4, 1.72, -9.15, matDarkOak, false);
   addClosetGarmentRack(g5F, 3.4, -8.55, 4.4, 0, 0.44);
-  addBox(g5F, 2.4, 0.90, 1.0, 3.4, 0.89, -7.0, matMarble, false);
-  addBox(g5F, 2.2, 0.12, 0.82, 3.4, 1.38, -7.0, matGlass, true); // glass jewelry display top
+  addBox(g5F, 2.2, 0.90, 0.92, 3.2, 0.89, -7.0, matMarble, false);
+  addBox(g5F, 2.0, 0.12, 0.76, 3.2, 1.38, -7.0, matGlass, true); // glass jewelry display top
+  // Backlit handbag & millinery glass vitrine along east wall (x = 5.95)
+  addBox(g5F, 0.48, 2.45, 2.8, 5.98, 1.66, -7.0, matDarkOak, false);
+  addBox(g5F, 0.04, 2.25, 2.6, 5.72, 1.66, -7.0, matGlass, true);
+  [1.15, 1.72, 2.28].forEach((sy, idx) => {
+    addBox(g5F, 0.36, 0.03, 2.5, 5.92, sy, -7.0, matCoveLight, true);
+    addBox(g5F, 0.18, 0.24, 0.32, 5.92, sy + 0.14, -7.6 + idx * 0.6, idx % 2 === 0 ? matLeather : matCeramic, true);
+  });
+  // Calacatta marble vanity table + glowing halo mirror + velvet vanity stool along west wall (x = 0.88)
+  addBox(g5F, 0.58, 0.76, 1.65, 0.88, 0.82, -6.8, matMarble, true);
+  const haloRing = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.025, 8, 24), matWarmGlow);
+  haloRing.rotation.y = Math.PI / 2; haloRing.position.set(0.62, 1.68, -6.8); haloRing.userData.noCollide = true; g5F.add(haloRing);
+  const vanityMirror = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.03, 22), matGlass);
+  vanityMirror.rotation.z = Math.PI / 2; vanityMirror.position.set(0.60, 1.68, -6.8); vanityMirror.userData.noCollide = true; g5F.add(vanityMirror);
+  const vanityStool = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.22, 0.44, 14), matVelvet);
+  vanityStool.position.set(1.48, 0.66, -6.8); vanityStool.userData.noCollide = true; g5F.add(vanityStool);
 
   // 5F His Study (x ∈ [-18.0, -12.4], z ∈ [2.8, 9.6])
   addAreaRug(g5F, -15.2, 6.4, 3.8, 4.4, true, 0.455);
@@ -353,12 +428,26 @@ export function buildInteriorDetails() {
   addBookshelf(g5F, -12.8, 6.2, 4.2, -Math.PI / 2, 0.44);
   addIndoorPlant(g5F, -17.0, 8.6, 0.95, 0.44);
 
-  // 5F Her Atelier Salon (x ∈ [-12.4, -7.0], z ∈ [2.8, 9.6])
+  // 5F Her Atelier Salon (Yuanyuan's Bespoke Art Studio: x ∈ [-12.4, -7.0], z ∈ [2.8, 9.6])
   addAreaRug(g5F, -9.7, 6.4, 3.6, 4.4, false, 0.455);
-  addExecutiveDesk(g5F, -9.8, 6.8, 0, 2.2, 1.0, 0.44);
-  // Sculptural painter's easel & framed canvas
-  addBox(g5F, 0.95, 1.25, 0.06, -8.2, 1.48, 8.4, matArt2, true);
-  addBox(g5F, 0.08, 1.75, 0.08, -8.2, 1.30, 8.5, matWood, true);
+  addExecutiveDesk(g5F, -9.8, 6.8, 0, 2.0, 0.92, 0.44);
+  // Bespoke wooden tripod easel + dynamic swappable Yuanyuan oil painting canvas!
+  addBox(g5F, 0.07, 1.82, 0.07, -8.25, 1.32, 8.35, matWood, true);
+  addBox(g5F, 0.06, 1.65, 0.06, -8.52, 1.24, 8.55, matWood, true);
+  addBox(g5F, 0.06, 1.65, 0.06, -7.98, 1.24, 8.55, matWood, true);
+  addBox(g5F, 1.05, 0.05, 0.14, -8.25, 1.12, 8.28, matWood, true); // brush ledge
+  yuanyuanEaselCanvas = new THREE.Mesh(new THREE.BoxGeometry(0.96, 1.22, 0.045), matYuanyuanArts[0]);
+  yuanyuanEaselCanvas.position.set(-8.25, 1.75, 8.28);
+  yuanyuanEaselCanvas.userData.dynamic = true;
+  yuanyuanEaselCanvas.userData.noCollide = true;
+  g5F.add(yuanyuanEaselCanvas);
+  // Stacked spare framed canvases & plaster sculpture pedestal
+  addBox(g5F, 0.05, 0.95, 0.78, -7.35, 0.92, 7.6, matArt1, true);
+  addBox(g5F, 0.05, 0.85, 0.68, -7.45, 0.87, 7.45, matArt2, true);
+  const bustPed = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 1.05, 12), matTravertine);
+  bustPed.position.set(-11.4, 0.96, 8.6); bustPed.userData.noCollide = true; g5F.add(bustPed);
+  const bustHead = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 10), matPorcelain);
+  bustHead.position.set(-11.4, 1.68, 8.6); bustHead.userData.noCollide = true; g5F.add(bustHead);
   addArmchair(g5F, -11.0, 4.6, 0.6, matVelvet, 0.44);
 
   // 5F Private Living Lounge & OLED Media Console (x ∈ [-3.5, 5.5], z ∈ [3.8, 9.0])

@@ -254,6 +254,51 @@ export function playDoorSlide() {
 }
 
 /**
+ * Gentle porcelain tea-pouring trickle sound for 1F Zen Tea Room.
+ */
+export function playTeaPour() {
+  if (!state.audioEnabled || !ensureAudioReady() || !_ctx) return;
+  const now = _ctx.currentTime;
+  const src = _ctx.createBufferSource();
+  src.buffer = _noiseBuf;
+  const filter = _ctx.createBiquadFilter();
+  filter.type = 'bandpass';
+  filter.frequency.setValueAtTime(1600, now);
+  filter.frequency.exponentialRampToValueAtTime(2400, now + 0.9);
+  filter.Q.value = 3.2;
+  const g = _ctx.createGain();
+  g.gain.setValueAtTime(0.001, now);
+  g.gain.linearRampToValueAtTime(0.16, now + 0.12);
+  g.gain.exponentialRampToValueAtTime(0.001, now + 1.05);
+  src.connect(filter);
+  filter.connect(g);
+  g.connect(_master);
+  src.start(now, Math.random() * 0.8, 1.1);
+}
+
+/**
+ * Soft koi pond splash sound when feeding koi at North Pond Pavilion.
+ */
+export function playWaterSplash() {
+  if (!state.audioEnabled || !ensureAudioReady() || !_ctx) return;
+  const now = _ctx.currentTime;
+  [0, 0.18, 0.34].forEach((delay, idx) => {
+    const osc = _ctx.createOscillator();
+    const g = _ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(340 + idx * 90, now + delay);
+    osc.frequency.exponentialRampToValueAtTime(720 + idx * 80, now + delay + 0.09);
+    g.gain.setValueAtTime(0.001, now + delay);
+    g.gain.linearRampToValueAtTime(0.14, now + delay + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.001, now + delay + 0.14);
+    osc.connect(g);
+    g.connect(_master);
+    osc.start(now + delay);
+    osc.stop(now + delay + 0.16);
+  });
+}
+
+/**
  * Warm acoustic concert piano note synthesis for 2F Glass Piano Rotunda.
  */
 function playPianoTone(freq, gainScale = 0.16) {

@@ -16,6 +16,15 @@ import {
   onStaffChange,
 } from '../world/staff.js';
 
+import {
+  yuanyuan,
+  getYuanyuanWorldPos,
+  toggleYuanyuanAccompany,
+  summonYuanyuanToPlayer,
+  inviteYuanyuanTo,
+  onYuanyuanChange,
+} from '../world/hostess.js';
+
 let _hooks = {
   selectFloor: () => {},
   setLighting: () => {},
@@ -26,7 +35,7 @@ let _panelRoot = null;
 function focusStaffInOrbit(st) {
   const targetFloor = st.floorKey;
   _hooks.selectFloor(targetFloor);
-  const wp = getStaffWorldPos(st);
+  const wp = st.role === 'hostess' ? getYuanyuanWorldPos() : getStaffWorldPos(st);
   orbit.goalTarget.set(wp.x, wp.y + 1.0, wp.z);
   orbit.goalRadius = targetFloor === 'all' ? 32 : 20;
   orbit.goalPhi = 0.92;
@@ -55,7 +64,46 @@ export function renderStaffPanel() {
     ['garden', '园林机电'],
   ];
 
+  const yyFloorText = yuanyuan.floorKey === 'all' ? '庭院' : yuanyuan.floorKey;
+  const yyRoom = resolveRoomLabel(yuanyuan.floorKey, yuanyuan.grp.position.x, yuanyuan.grp.position.z);
+  const yyFollow = yuanyuan.status === 'following';
+
   _panelRoot.innerHTML = `
+    <!-- Pinned Rose-Gold Family Card: Hostess Yuanyuan -->
+    <div class="bg-gradient-to-br from-pink-500/15 via-rose-400/10 to-amber-400/10 rounded-xl p-2.5 border border-pink-300/35 space-y-1.5">
+      <div class="flex items-center justify-between gap-1.5">
+        <div class="flex items-center gap-1.5 min-w-0">
+          <span class="text-pink-300 text-xs leading-none">♥</span>
+          <span class="text-xs font-semibold text-pink-100 truncate">女主人 · 圆圆</span>
+        </div>
+        <span class="text-[9.5px] px-1.5 py-0.5 rounded-full bg-pink-400/25 text-pink-100 flex-shrink-0">
+          ${yyFollow ? '并肩同行中' : '自在生活'}
+        </span>
+      </div>
+      <div class="flex items-center justify-between text-[10px] text-pink-100/80 gap-2">
+        <span class="truncate">${yyFloorText} · ${yyRoom}</span>
+        <span class="truncate text-gray-300">${yuanyuan.taskLabel}</span>
+      </div>
+      <div class="flex items-center gap-1 pt-0.5">
+        <button id="btn-yy-summon" class="flex-1 py-1 px-1.5 rounded-lg text-[10px] bg-pink-400/20 hover:bg-pink-400/35 border border-pink-300/40 text-pink-100 transition">
+          ${fpState.active ? '呼唤到身边' : '定位查看'}
+        </button>
+        <button id="btn-yy-accompany" class="py-1 px-2 rounded-lg text-[10px] ${
+          yyFollow
+            ? 'bg-rose-400/35 border border-pink-200/70 text-white font-medium'
+            : 'bg-white/[0.08] hover:bg-white/15 border border-white/15 text-pink-100'
+        } transition">${yyFollow ? '取消并肩' : '并肩同行'}</button>
+        <select id="sel-yy-date" class="bg-[#1b1520] border border-pink-300/30 rounded-lg text-[10px] text-pink-100 px-1 py-1 outline-none">
+          <option value="">约会…</option>
+          <option value="piano">2F弹琴</option>
+          <option value="atelier">5F赏画</option>
+          <option value="roof_stars">屋顶观星</option>
+          <option value="koi_pond">北园喂鱼</option>
+          <option value="banquet">烛光家宴</option>
+        </select>
+      </div>
+    </div>
+
     <!-- Live Status Counters -->
     <div class="grid grid-cols-3 gap-1.5 text-center">
       <div class="bg-emerald-500/10 border border-emerald-400/25 rounded-lg py-1.5">
@@ -141,6 +189,19 @@ export function renderStaffPanel() {
     </div>
   `;
 
+  // Bind Hostess Yuanyuan controls
+  _panelRoot.querySelector('#btn-yy-summon')?.addEventListener('click', () => {
+    if (fpState.active) summonYuanyuanToPlayer();
+    else focusStaffInOrbit(yuanyuan);
+  });
+  _panelRoot.querySelector('#btn-yy-accompany')?.addEventListener('click', () => {
+    toggleYuanyuanAccompany();
+  });
+  _panelRoot.querySelector('#sel-yy-date')?.addEventListener('change', (e) => {
+    const val = e.target.value;
+    if (val) inviteYuanyuanTo(val, { setLighting: _hooks.setLighting });
+  });
+
   // Bind global mode buttons
   _panelRoot.querySelectorAll('[data-estate-mode]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -193,6 +254,7 @@ export function initStaffPanel(hooks = {}) {
 
   renderStaffPanel();
   onStaffChange(() => renderStaffPanel());
+  onYuanyuanChange(() => renderStaffPanel());
 
   // Lightweight 1.2s refresh only when staff management tab is actually open & visible
   const inspectorEl = document.getElementById('inspector-panel');

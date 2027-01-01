@@ -804,6 +804,119 @@ export const matArt1 = new THREE.MeshStandardMaterial({ map: createArtCanvasText
 export const matArt2 = new THREE.MeshStandardMaterial({ map: createArtCanvasTexture(1), roughness: 0.72 });
 export const matArt3 = new THREE.MeshStandardMaterial({ map: createArtCanvasTexture(2), roughness: 0.72 });
 
+function createYuanyuanPaintingTexture(idx = 0) {
+  const w = 320;
+  const h = 400;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+
+  if (idx === 0) {
+    // 1. 《北园烟雨九曲池》 Misty Chinese Pond & Lotus
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#cfdbe0');
+    g.addColorStop(0.48, '#9cb5b8');
+    g.addColorStop(1, '#32525b');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+    // Distant misty ink mountains
+    ctx.fillStyle = 'rgba(72, 98, 102, 0.45)';
+    ctx.beginPath();
+    ctx.moveTo(0, 175);
+    ctx.lineTo(95, 118);
+    ctx.lineTo(205, 152);
+    ctx.lineTo(320, 102);
+    ctx.lineTo(320, 210);
+    ctx.lineTo(0, 210);
+    ctx.closePath();
+    ctx.fill();
+    // Nine-turn wooden bridge silhouette
+    ctx.strokeStyle = '#6c4d38';
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.moveTo(30, 260);
+    ctx.lineTo(130, 240);
+    ctx.lineTo(185, 275);
+    ctx.lineTo(295, 250);
+    ctx.stroke();
+    // Lotus blossoms & warm koi dabs
+    [[90, 315], [160, 340], [235, 310]].forEach(([lx, ly]) => {
+      ctx.fillStyle = '#3f764b';
+      ctx.beginPath(); ctx.arc(lx, ly, 18, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#f5b3c4';
+      ctx.beginPath(); ctx.arc(lx + 4, ly - 6, 8, 0, Math.PI * 2); ctx.fill();
+    });
+    ctx.fillStyle = '#ff7b47';
+    ctx.fillRect(130, 312, 16, 5);
+    ctx.fillRect(200, 346, 14, 5);
+  } else if (idx === 1) {
+    // 2. 《日落无边泳池》 Golden Dusk Infinity Pool
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#2c2f5c');
+    g.addColorStop(0.38, '#c96f63');
+    g.addColorStop(0.56, '#f6b879');
+    g.addColorStop(0.60, '#2b6f8e');
+    g.addColorStop(1, '#16384d');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+    // Glowing sun orb + water shimmer reflection
+    ctx.fillStyle = '#fff0c2';
+    ctx.beginPath(); ctx.arc(165, 198, 36, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(255, 212, 140, 0.52)';
+    for (let y = 248; y < 375; y += 14) {
+      const rw = 68 - (y - 248) * 0.35;
+      ctx.fillRect(165 - rw * 0.5, y, rw, 5);
+    }
+  } else {
+    // 3. 《星空下的玻璃主宅》 Starry Night Organic Villa
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#070e1f');
+    g.addColorStop(0.62, '#16294a');
+    g.addColorStop(1, '#0e1726');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+    // Twinkling stars
+    ctx.fillStyle = '#fff7e0';
+    for (let i = 0; i < 42; i++) {
+      const sx = ((i * 73) % 300) + 10;
+      const sy = ((i * 47) % 190) + 12;
+      ctx.fillRect(sx, sy, (i % 3 === 0) ? 3 : 2, (i % 3 === 0) ? 3 : 2);
+    }
+    // Illuminated 5-story horizontal travertine ribbons & warm glass
+    for (let f = 0; f < 5; f++) {
+      const fy = 325 - f * 24;
+      ctx.fillStyle = '#f8c87a';
+      ctx.fillRect(62, fy, 196, 15);
+      ctx.fillStyle = '#e8dfd1';
+      ctx.fillRect(52, fy - 4, 216, 5);
+    }
+  }
+
+  // Subtle canvas signature stamp in bottom-right
+  ctx.fillStyle = 'rgba(249, 168, 212, 0.85)';
+  ctx.fillRect(w - 28, h - 22, 14, 10);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.encoding = THREE.sRGBEncoding;
+  return tex;
+}
+
+export const YUANYUAN_PAINTINGS = [
+  { title: '《北园烟雨九曲池》', desc: '圆圆在雨天画室描绘的北园荷池与九曲木桥' },
+  { title: '《日落无边泳池》', desc: '黄昏暖霞倒映在东院无边水面的印象派油画' },
+  { title: '《星空下的玻璃主宅》', desc: '深夜从庭院回望五层流光玻璃主宅的温柔夜色' },
+];
+export const matYuanyuanArts = [0, 1, 2].map((i) =>
+  new THREE.MeshStandardMaterial({ map: createYuanyuanPaintingTexture(i), roughness: 0.62 })
+);
+export const matTeaSteam = new THREE.MeshBasicMaterial({
+  color: 0xf8fafc,
+  transparent: true,
+  opacity: 0.36,
+  depthWrite: false,
+});
+
 export const matContactAO = new THREE.MeshBasicMaterial({
   map: createContactAoTexture(),
   transparent: true,

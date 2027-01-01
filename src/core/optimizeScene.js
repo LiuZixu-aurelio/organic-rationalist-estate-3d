@@ -281,3 +281,20 @@ export function batchStaticGroup(rootGroup, excludeSet = new Set()) {
 
   return { originalMeshCount, mergedMeshCount };
 }
+
+/**
+ * Merge all static sub-meshes inside a rigid dynamic THREE.Group (such as the B1 rotating
+ * car turntable, 1F gala banquet table setup, flagship car, or an articulated character's
+ * rigid upperBody/head/limb group) into minimal per-material VBOs while preserving the
+ * root group's own dynamic transform and visibility!
+ */
+export function batchRigidDynamicGroup(group) {
+  if (!group) return { originalMeshCount: 0, mergedMeshCount: 0 };
+  const prevDynamic = group.userData.dynamic;
+  group.userData.dynamic = false;
+  const res = batchStaticGroup(group, new Set());
+  group.userData.dynamic = prevDynamic;
+  // Keep child merged meshes static relative to parent group while allowing parent to move freely
+  return res;
+}
+

@@ -76,7 +76,13 @@ export function updateLabels() {
     if (!item._visible) {
       item.el.style.display = 'block';
       item._visible = true;
+      item._lastSx = -9999;
+      item._lastSy = -9999;
     }
-    item.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%)`;
+    if (Math.abs(sx - (item._lastSx || -9999)) > 0.35 || Math.abs(sy - (item._lastSy || -9999)) > 0.35) {
+      item._lastSx = sx;
+      item._lastSy = sy;
+      item.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%)`;
+    }
   }
 }

@@ -43,7 +43,7 @@ import { syncSkyDomeToCamera } from './core/environment.js';
 import { focusShadowFrustum, updateDynamicInteriorLights } from './core/lighting.js';
 import { initWeather, updateWeatherAndTime } from './core/weather.js';
 import { updateSpatialAudio } from './core/audio.js';
-import { batchStaticGroup } from './core/optimizeScene.js';
+import { batchStaticGroup, batchRigidDynamicGroup } from './core/optimizeScene.js';
 import { buildStaticColliders, getObstacleCount } from './core/collision.js';
 import { exteriorShellMeshes, updateWaterRipples } from './core/materials.js';
 import { state, planState, fpState } from './core/state.js';
@@ -66,7 +66,7 @@ import {
 } from './world/buildingHelpers.js';
 import { turntableGroup, cruisingCar, cruiseCurve } from './world/basement.js';
 import './world/aboveGround.js';
-import { buildInteriorDetails } from './world/interiorDetails.js';
+import { buildInteriorDetails, banquetGalaGroup, updateTeaSteam } from './world/interiorDetails.js';
 import {
   elevState,
   initElevator,
@@ -76,6 +76,7 @@ import {
   handleElevatorNumberKey,
 } from './world/elevator.js';
 import { updateStaff } from './world/staff.js';
+import { updateYuanyuan } from './world/hostess.js';
 import {
   initStaffInteraction,
   updateStaffInteraction,
@@ -122,6 +123,12 @@ const batchExclude = new Set(exteriorShellMeshes);
 const batchSummary = { originalMeshes: 0, batchedMeshes: 0 };
 [groundGroup, rampGroup, ...floorOrder.map((k) => floorGroups[k])].forEach((grp) => {
   const res = batchStaticGroup(grp, batchExclude);
+  batchSummary.originalMeshes += res.originalMeshCount;
+  batchSummary.batchedMeshes += res.mergedMeshCount;
+});
+[turntableGroup, banquetGalaGroup, cruisingCar].forEach((dynGrp) => {
+  if (!dynGrp) return;
+  const res = batchRigidDynamicGroup(dynGrp);
   batchSummary.originalMeshes += res.originalMeshCount;
   batchSummary.batchedMeshes += res.mergedMeshCount;
 });
@@ -519,14 +526,22 @@ function animate() {
     turntableGroup.rotation.y = t * 0.25;
   }
 
-  // Animate Koi Fish, Pool Water Ripples & Firepit Glow
+  // Animate Koi Fish (gather eagerly toward North Pond Pavilion when fed!), Pool Water Ripples & Firepit Glow
   updateWaterRipples(t);
+  if (state.koiFeedingTimer > 0) state.koiFeedingTimer = Math.max(0, state.koiFeedingTimer - dt);
   if (groundGroup.visible) {
+    const feeding = state.koiFeedingTimer > 0;
     for (let i = 0; i < koiFish.length; i++) {
       const kf = koiFish[i];
-      const a = t * kf.speed + kf.phase;
-      const nx = kf.cx + Math.cos(a) * kf.rx;
-      const nz = kf.cz + Math.sin(a) * kf.rz;
+      const a = t * (feeding ? kf.speed * 2.1 : kf.speed) + kf.phase;
+      const targetCx = feeding ? 20.6 : kf.cx;
+      const targetCz = feeding ? -31.2 : kf.cz;
+      const targetRx = feeding ? (1.4 + (i % 3) * 0.45) : kf.rx;
+      const targetRz = feeding ? (1.2 + (i % 2) * 0.45) : kf.rz;
+      const goalX = targetCx + Math.cos(a) * targetRx;
+      const goalZ = targetCz + Math.sin(a) * targetRz;
+      const nx = kf.mesh.position.x + (goalX - kf.mesh.position.x) * Math.min(1, (feeding ? 2.4 : 4.0) * dt);
+      const nz = kf.mesh.position.z + (goalZ - kf.mesh.position.z) * Math.min(1, (feeding ? 2.4 : 4.0) * dt);
       kf.mesh.rotation.y = Math.atan2(nx - kf.mesh.position.x, nz - kf.mesh.position.z);
       kf.mesh.position.x = nx;
       kf.mesh.position.z = nz;
@@ -536,6 +551,7 @@ function animate() {
       fireCore.scale.setScalar(1 + Math.sin(t * 5.2) * 0.04);
     }
   }
+  updateTeaSteam(t, state.teaBrewing && floorGroups['1F'].visible);
 
   // Flagship Car Modes (skipped when player is actively driving or riding!)
   const showCar =
@@ -561,6 +577,7 @@ function animate() {
   updateWeatherAndTime(dt);
   syncSkyDomeToCamera(camera.position, t);
   updateStaff(dt, t);
+  updateYuanyuan(dt, t);
   updateStaffInteraction();
   updateWorldInteractables(t);
   updateImmersionHud(dt);
